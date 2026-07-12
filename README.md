@@ -1,10 +1,10 @@
 # Antigravity & Claude AI Skills Manager
 
-Projekt pozwala na łatwe przeglądanie, wyszukiwanie, instalowanie, odinstalowywanie oraz aktualizowanie umiejętności (skilli) dla asystentów agentowych (Google Gemini CLI, Antigravity CLI oraz Claude Code/Claude Desktop).
+Projekt pozwala na łatwe przeglądanie, wyszukiwanie, instalowanie, odinstalowywanie oraz aktualizowanie umiejętności (skill's) dla asystentów agentowych (Google Gemini CLI, Antigravity CLI oraz Claude Code/Claude Desktop).
 
 ## Jak przenieść i uruchomić aplikację?
 
-1. **Skopiuj cały folder projektu** (np. `SKILLE`) lub sklonuj go z repozytorium GitHub na docelowy komputer.
+1. **Skopiuj cały folder projektu** lub sklonuj go z repozytorium GitHub na docelowy komputer.
 2. Upewnij się, że na nowym komputerze zainstalowany jest **Python 3.10+** (podczas instalacji zaznacz opcję *Add Python to PATH*).
 3. Wejdź do folderu i uruchom plik `run.bat`.
    * Skrypt sprawdzi dostępność Pythona.

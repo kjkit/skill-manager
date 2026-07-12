@@ -1,0 +1,270 @@
+import os
+import datetime
+import json
+import uvicorn
+from fastapi import FastAPI, Query, HTTPException
+from fastapi.responses import FileResponse, HTMLResponse
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.staticfiles import StaticFiles
+
+from backend.config import BASE_DIR, REPO_PATH, CLI_PATH
+from backend.repositories import get_repositories, add_repository, remove_repository, update_repository
+from backend.skills import load_skills, get_installed_skills, install_skill, uninstall_skill, get_installed_metadata
+
+app = FastAPI(title="Antigravity Skills Manager")
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+# Mount static files folder
+app.mount("/static", StaticFiles(directory="frontend"), name="static")
+
+@app.get("/")
+def get_index():
+    return FileResponse("frontend/index.html")
+
+@app.get("/api/skills")
+def api_get_skills():
+    return load_skills()
+
+@app.get("/api/installed")
+def api_get_installed():
+    return get_installed_skills()
+
+@app.post("/api/install")
+def api_post_install_skill(name: str = Query(...), path: str = Query(...), repo_name: str = Query("agentic-awesome-skills"), targets: str = Query("gemini,claude")):
+    try:
+        install_skill(name, path, repo_name, targets)
+        return {"status": "success", "message": f"Skill '{name}' installed successfully."}
+    except FileNotFoundError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+@app.post("/api/uninstall")
+def api_post_uninstall_skill(name: str = Query(...), targets: str = Query("gemini,claude")):
+    try:
+        uninstall_skill(name, targets)
+        return {"status": "success", "message": f"Skill '{name}' uninstalled successfully from selected targets."}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+@app.get("/api/repositories")
+def api_get_repos():
+    return get_repositories()
+
+@app.post("/api/repositories/add")
+def api_post_add_repository(url: str = Query(...), name: str = Query(None)):
+    try:
+        new_name = add_repository(url, name)
+        return {"status": "success", "message": f"Repository '{new_name}' added successfully."}
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+@app.post("/api/repositories/remove")
+def api_post_remove_repository(name: str = Query(...)):
+    try:
+        remove_repository(name)
+        return {"status": "success", "message": f"Repository '{name}' removed."}
+    except ValueError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+@app.post("/api/repositories/update")
+def api_post_update_repository(name: str = Query(...)):
+    try:
+        output_msg = update_repository(name)
+        return {"status": "success", "message": "Repository updated successfully", "output": output_msg}
+    except ValueError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+@app.get("/api/installed-meta")
+def api_get_meta():
+    return get_installed_metadata()
+
+@app.get("/status")
+@app.get("/api/status")
+def get_status():
+    return {"status": "ok"}
+
+@app.get("/api/open-folder")
+def api_open_folder(path: str = Query(...)):
+    repos = get_repositories()
+    repo_path = REPO_PATH
+    relative_path = path
+    parts = path.strip("/").split("/") if path.strip("/") else []
+    if parts:
+        first_part = parts[0]
+        for r in repos:
+            if r.get("name") == first_part:
+                repo_path = r.get("path")
+                relative_path = "/".join(parts[1:])
+                break
+                
+    abs_repo = os.path.abspath(repo_path)
+    full_path = os.path.abspath(os.path.join(repo_path, relative_path))
+    
+    if not full_path.startswith(abs_repo):
+        raise HTTPException(status_code=403, detail="Dostęp zabroniony")
+        
+    if not os.path.exists(full_path):
+        raise HTTPException(status_code=404, detail="Ścieżka nie istnieje")
+        
+    try:
+        if os.path.isdir(full_path):
+            os.startfile(full_path)
+        else:
+            os.startfile(os.path.dirname(full_path))
+        return {"status": "success"}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+# Explorer templates rendering helper
+def format_size(size_bytes):
+    if size_bytes == 0:
+        return "-"
+    for unit in ['B', 'KB', 'MB', 'GB']:
+        if size_bytes < 1024.0:
+            return f"{size_bytes:.1f} {unit}"
+        size_bytes /= 1024.0
+    return f"{size_bytes:.1f} GB"
+
+@app.get("/explore", response_class=HTMLResponse)
+@app.get("/explore/", response_class=HTMLResponse)
+@app.get("/explore/{path:path}", response_class=HTMLResponse)
+def explore_path(path: str = ""):
+    repos = get_repositories()
+    repo_name = "agentic-awesome-skills"
+    repo_path = REPO_PATH
+    relative_path = path
+    
+    parts = path.strip("/").split("/") if path.strip("/") else []
+    if parts:
+        first_part = parts[0]
+        for r in repos:
+            if r.get("name") == first_part:
+                repo_name = r.get("name")
+                repo_path = r.get("path")
+                relative_path = "/".join(parts[1:])
+                break
+                
+    abs_repo = os.path.abspath(repo_path)
+    full_path = os.path.abspath(os.path.join(repo_path, relative_path))
+    
+    if not full_path.startswith(abs_repo):
+        raise HTTPException(status_code=403, detail="Dostęp zabroniony")
+        
+    if not os.path.exists(full_path):
+        raise HTTPException(status_code=404, detail="Ścieżka nie istnieje")
+        
+    is_dir = os.path.isdir(full_path)
+    
+    if is_dir:
+        items = []
+        try:
+            for entry in os.scandir(full_path):
+                if entry.name.startswith('.'):
+                    continue
+                stat_info = entry.stat()
+                mod_time = datetime.datetime.fromtimestamp(stat_info.st_mtime).strftime('%Y-%m-%d %H:%M:%S')
+                is_sub_dir = entry.is_dir()
+                size = stat_info.st_size if not is_sub_dir else 0
+                
+                url_path = f"{path.strip('/')}/{entry.name}" if path else entry.name
+                items.append({
+                    "name": entry.name,
+                    "is_dir": is_sub_dir,
+                    "size": size,
+                    "mod_time": mod_time,
+                    "url": f"/explore/{url_path}"
+                })
+            items.sort(key=lambda x: (not x["is_dir"], x["name"].lower()))
+        except Exception as e:
+            raise HTTPException(status_code=500, detail=f"Błąd odczytu katalogu: {str(e)}")
+            
+        # Format directory list rows
+        items_rows = ""
+        if len(items) == 0:
+            items_rows = '<tr><td colspan="3" style="text-align: center; color: var(--text-muted); padding: 40px;">Ten folder jest pusty.</td></tr>'
+        else:
+            for item in items:
+                size_str = format_size(item["size"]) if not item["is_dir"] else "Folder"
+                icon = (
+                    '<svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#a78bfa" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="margin-right: 10px; display: inline-block; vertical-align: middle;"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"></path></svg>'
+                    if item["is_dir"]
+                    else '<svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#60a5fa" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="margin-right: 10px; display: inline-block; vertical-align: middle;"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline></svg>'
+                )
+                items_rows += f"""
+                <tr onclick="window.location.href='{item["url"]}'" style="cursor: pointer;">
+                    <td>{icon}<span style="vertical-align: middle;">{item["name"]}</span></td>
+                    <td style="color: var(--text-secondary);">{size_str}</td>
+                    <td style="color: var(--text-muted);">{item["mod_time"]}</td>
+                </tr>
+                """
+        
+        # Build breadcrumbs
+        breadcrumbs_html = '<a href="/explore/">Root</a>'
+        accumulated = ""
+        for part in parts:
+            accumulated += f"/{part}"
+            breadcrumbs_html += f' <span style="color: var(--text-muted);">/</span> <a href="/explore{accumulated}">{part}</a>'
+            
+        with open("frontend/explore_dir.html", "r", encoding="utf-8") as f:
+            template = f.read()
+            
+        html = template.format(
+            path_title=path or "Główny katalog",
+            breadcrumbs_html=breadcrumbs_html,
+            folder_name=os.path.basename(path) if path else "Główny katalog",
+            items_rows=items_rows,
+            js_current_path=json.dumps(path)
+        )
+        return HTMLResponse(html)
+    else:
+        try:
+            with open(full_path, "r", encoding="utf-8", errors="replace") as f:
+                content = f.read()
+            size_str = format_size(os.path.getsize(full_path))
+            mod_time = datetime.datetime.fromtimestamp(os.path.getmtime(full_path)).strftime('%Y-%m-%d %H:%M:%S')
+            escaped_content = content.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+            
+            # Build breadcrumbs
+            breadcrumbs_html = '<a href="/explore/">Root</a>'
+            accumulated = ""
+            for part in parts:
+                accumulated += f"/{part}"
+                if part == parts[-1]:
+                    breadcrumbs_html += f' <span style="color: var(--text-muted);">/</span> <span style="color: var(--text-primary); font-weight: 500;">{part}</span>'
+                else:
+                    breadcrumbs_html += f' <span style="color: var(--text-muted);">/</span> <a href="/explore{accumulated}">{part}</a>'
+                    
+            parent_path = "/".join(parts[:-1])
+            
+            with open("frontend/explore_file.html", "r", encoding="utf-8") as f:
+                template = f.read()
+                
+            html = template.format(
+                file_name=parts[-1],
+                parent_path=parent_path,
+                breadcrumbs_html=breadcrumbs_html,
+                size_str=size_str,
+                mod_time=mod_time,
+                content_escaped=escaped_content,
+                js_parent_path=json.dumps(parent_path)
+            )
+            return HTMLResponse(html)
+        except Exception as e:
+            raise HTTPException(status_code=500, detail=f"Błąd odczytu pliku: {str(e)}")
+
+if __name__ == "__main__":
+    uvicorn.run(app, host="127.0.0.1", port=8000)

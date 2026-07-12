@@ -1,0 +1,122 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Katalog Wszystkich Umiejętności - Antigravity Manager</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700;800&family=Plus+Jakarta+Sans:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="/static/styles.css">
+</head>
+<body>
+
+    <header>
+        <div class="logo-area" style="display: flex; align-items: center; justify-content: space-between; width: 100%;">
+            <div style="display: flex; align-items: center; gap: 8px;">
+                <button class="system-header-btn active" id="sys-btn-gemini" onclick="selectSystem('gemini')">ANTIGRAVITY</button>
+                <span style="color: var(--text-muted); font-weight: 600;">/</span>
+                <button class="system-header-btn" id="sys-btn-claude" onclick="selectSystem('claude')">CLAUDE AI</button>
+                <span style="color: var(--text-muted); font-weight: 600;">/</span>
+                <span style="color: var(--primary); font-weight: 700; letter-spacing: 0.05em; font-size: 0.8rem;">WSZYSTKIE UMIEJĘTNOŚCI</span>
+            </div>
+            <button onclick="toggleRepoModal()" style="background: rgba(139, 92, 246, 0.15); border: 1px solid rgba(139, 92, 246, 0.3); color: #c084fc; padding: 6px 16px; border-radius: 12px; font-size: 0.8rem; font-weight: 600; cursor: pointer; display: flex; align-items: center; gap: 6px; transition: all 0.2s;">
+                📁 Repozytoria
+            </button>
+        </div>
+        <h1>Repozytorium Umiejętności Agenta</h1>
+        <p class="subtitle">Wyszukuj i filtruj spośród wszystkich dostępnych umiejętności. Użyj przycisku "Eksploruj" aby otworzyć katalog, lub "Instaluj/Odinstaluj" aby zarządzać instalacjami.</p>
+    </header>
+
+    <main>
+        <div class="stats-grid" id="stats-container">
+            <!-- Stats rendered dynamically -->
+        </div>
+
+        <div class="controls-wrapper">
+            <div class="search-container">
+                <svg class="search-icon" xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>
+                <input type="text" class="search-input" id="search-bar" placeholder="Wyszukaj umiejętność po nazwie lub opisie..." disabled>
+                <button class="search-clear-btn" id="search-clear-btn" title="Wyczyść wyszukiwanie">
+                    <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
+                </button>
+            </div>
+
+            <div class="search-results-info">
+                <span>Dopasowane umiejętności:</span>
+                <span class="search-results-badge" id="results-counter">0 / 0</span>
+            </div>
+
+            <div class="filter-tabs" id="filter-tabs-container">
+                <!-- Filter buttons rendered dynamically -->
+            </div>
+
+            <div class="status-tabs" id="status-tabs-container">
+                <span style="color: var(--text-muted); font-size: 0.8rem; font-weight: 600; text-transform: uppercase; letter-spacing: 0.05em; margin-right: 8px;">Filtruj Status:</span>
+                <button class="status-btn active" data-status="all">Wszystkie</button>
+                <button class="status-btn" data-status="installed">
+                    <span style="display: inline-block; width: 8px; height: 8px; background: #10b981; border-radius: 50%; margin-right: 6px;"></span>
+                    Zainstalowane
+                </button>
+                <button class="status-btn" data-status="not-installed">
+                    <span style="display: inline-block; width: 8px; height: 8px; background: #64748b; border-radius: 50%; margin-right: 6px;"></span>
+                    Niezainstalowane
+                </button>
+                <button class="status-btn" data-status="to-update">
+                    <span style="display: inline-block; width: 8px; height: 8px; background: #f59e0b; border-radius: 50%; margin-right: 6px;"></span>
+                    Do aktualizacji
+                </button>
+            </div>
+        </div>
+
+        <div class="skills-grid" id="skills-container">
+            <!-- Skill cards rendered dynamically -->
+        </div>
+
+        <div class="loading-screen" id="loading-spinner">
+            <div class="spinner"></div>
+            <span>Ładowanie bazy danych umiejętności...</span>
+        </div>
+
+        <div class="no-results" id="no-results-element">
+            <svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" style="margin-bottom: 16px; color: var(--text-muted);"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line><line x1="8" y1="11" x2="14" y2="11"></line></svg>
+            <p>Nie znaleziono umiejętności spełniających wybrane kryteria.</p>
+        </div>
+    </main>
+
+    <!-- Modal Repozytoriów -->
+    <div class="modal-overlay" id="repo-modal">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h2>📁 Zarządzaj Repozytoriami Umiejętności</h2>
+                <button class="modal-close" onclick="toggleRepoModal()">&times;</button>
+            </div>
+            <div class="modal-body">
+                <div>
+                    <h3 style="color: #fff; font-size: 0.95rem; margin-bottom: 12px; font-family: var(--font-display);">Zarejestrowane Repozytoria:</h3>
+                    <div class="repo-list-container" id="repo-list">
+                        <!-- Repositories rendered dynamically -->
+                    </div>
+                </div>
+                
+                <div style="border-top: 1px solid var(--border-color); padding-top: 20px;">
+                    <h3 style="color: #fff; font-size: 0.95rem; margin-bottom: 16px; font-family: var(--font-display);">Dodaj Nowe Repozytorium Git:</h3>
+                    <form id="add-repo-form">
+                        <div class="form-group">
+                            <label for="repo-url">Adres URL Repozytorium (.git):</label>
+                            <input type="url" id="repo-url" placeholder="https://github.com/.../repo.git" required>
+                        </div>
+                        <div class="form-group">
+                            <label for="repo-name">Przyjazna Nazwa (opcjonalnie):</label>
+                            <input type="text" id="repo-name" placeholder="np. custom-agentic-skills">
+                        </div>
+                        <button type="submit" id="add-repo-btn">Klonuj i Dodaj</button>
+                    </form>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script src="/static/app.js" defer></script>
+</body>
+</html>

@@ -26,6 +26,6 @@ if %errorlevel% equ 0 (
 echo ====================================================
 echo Serwer startuje pod adresem: http://localhost:8000
 echo ====================================================
-python app.py
+python -m backend.app
 
 pause

@@ -1,0 +1,19 @@
+# Virtual environment
+venv/
+
+# Cache files
+__pycache__/
+*.pyc
+versions_cache.json
+
+# Local configurations and cloned repos
+agentic-awesome-skills/
+repositories/
+repositories.json
+
+# IDEs
+.idea/
+.vscode/
+
+# Logs
+*.log

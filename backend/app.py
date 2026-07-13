@@ -222,13 +222,12 @@ def explore_path(path: str = ""):
         with open("frontend/explore_dir.html", "r", encoding="utf-8") as f:
             template = f.read()
             
-        html = template.format(
-            path_title=path or "Główny katalog",
-            breadcrumbs_html=breadcrumbs_html,
-            folder_name=os.path.basename(path) if path else "Główny katalog",
-            items_rows=items_rows,
-            js_current_path=json.dumps(path)
-        )
+        html = template
+        html = html.replace("{path_title}", path or "Główny katalog")
+        html = html.replace("{breadcrumbs_html}", breadcrumbs_html)
+        html = html.replace("{folder_name}", os.path.basename(path) if path else "Główny katalog")
+        html = html.replace("{items_rows}", items_rows)
+        html = html.replace("{js_current_path}", json.dumps(path))
         return HTMLResponse(html)
     else:
         try:
@@ -253,15 +252,14 @@ def explore_path(path: str = ""):
             with open("frontend/explore_file.html", "r", encoding="utf-8") as f:
                 template = f.read()
                 
-            html = template.format(
-                file_name=parts[-1],
-                parent_path=parent_path,
-                breadcrumbs_html=breadcrumbs_html,
-                size_str=size_str,
-                mod_time=mod_time,
-                content_escaped=escaped_content,
-                js_parent_path=json.dumps(parent_path)
-            )
+            html = template
+            html = html.replace("{file_name}", parts[-1])
+            html = html.replace("{parent_path}", parent_path)
+            html = html.replace("{breadcrumbs_html}", breadcrumbs_html)
+            html = html.replace("{size_str}", size_str)
+            html = html.replace("{mod_time}", mod_time)
+            html = html.replace("{content_escaped}", escaped_content)
+            html = html.replace("{js_parent_path}", json.dumps(parent_path))
             return HTMLResponse(html)
         except Exception as e:
             raise HTTPException(status_code=500, detail=f"Błąd odczytu pliku: {str(e)}")

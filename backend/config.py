@@ -3,7 +3,7 @@ import shutil
 import stat
 
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-REPO_PATH = os.path.join(BASE_DIR, "agentic-awesome-skills")
+REPO_PATH = os.path.join(BASE_DIR, "repositories", "agentic-awesome-skills")
 INDEX_PATH = os.path.join(REPO_PATH, "skills_index.json")
 CLI_PATH = os.path.join(os.path.expanduser("~"), ".gemini", "antigravity-cli")
 CLAUDE_PATH = os.path.join(os.path.expanduser("~"), ".claude", "skills")

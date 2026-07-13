@@ -13,6 +13,7 @@ let installedMeta = {};
 let activeSystem = 'gemini';
 let currentStatusFilter = 'all';
 let currentFilter = 'all';
+let currentRepoFilter = 'all';
 let searchQuery = '';
 
 // Fetch data from FastAPI backend
@@ -43,6 +44,7 @@ async function init() {
         const savedQuery = localStorage.getItem('catalog_searchQuery');
         const savedFilter = localStorage.getItem('catalog_currentFilter');
         const savedStatusFilter = localStorage.getItem('catalog_currentStatusFilter');
+        const savedRepoFilter = localStorage.getItem('catalog_currentRepoFilter');
         const savedSystem = localStorage.getItem('catalog_activeSystem');
         if (savedQuery) {
             searchQuery = savedQuery;
@@ -54,12 +56,16 @@ async function init() {
         if (savedStatusFilter) {
             currentStatusFilter = savedStatusFilter;
         }
+        if (savedRepoFilter) {
+            currentRepoFilter = savedRepoFilter;
+        }
         if (savedSystem) {
             activeSystem = savedSystem;
         }
         
         renderStats();
         renderFilters();
+        renderRepoFilters();
         
         // Set the active class on header buttons and render
         selectSystem(activeSystem);
@@ -84,6 +90,19 @@ async function init() {
                     btn.classList.remove('active');
                 }
             });
+        }
+        
+        if (savedRepoFilter) {
+            const container = document.getElementById('repo-filter-tabs-container');
+            if (container) {
+                container.querySelectorAll('.status-btn').forEach(btn => {
+                    if (btn.getAttribute('data-repo') === savedRepoFilter) {
+                        btn.classList.add('active');
+                    } else {
+                        btn.classList.remove('active');
+                    }
+                });
+            }
         }
     } catch (err) {
         console.error("Inicjalizacja nie powiodła się:", err);
@@ -144,6 +163,38 @@ function renderFilters() {
     });
 }
 
+// Render repository filter tabs dynamically
+function renderRepoFilters() {
+    const container = document.getElementById('repo-filter-tabs-container');
+    if (!container) return;
+    
+    // Get unique repository names
+    const repos = [...new Set(skills.map(s => s.repo_name).filter(Boolean))];
+    
+    // Clear and add title span
+    container.innerHTML = '<span style="color: var(--text-muted); font-size: 0.8rem; font-weight: 600; text-transform: uppercase; letter-spacing: 0.05em; margin-right: 8px;">Repozytorium:</span>';
+    
+    // Add "Wszystkie" button
+    const activeAll = currentRepoFilter === 'all' ? 'active' : '';
+    container.innerHTML += `<button class="status-btn ${activeAll}" data-repo="all">Wszystkie</button>`;
+    
+    repos.forEach(repo => {
+        const active = currentRepoFilter === repo ? 'active' : '';
+        container.innerHTML += `<button class="status-btn ${active}" data-repo="${repo}">${repo}</button>`;
+    });
+    
+    // Bind click events
+    container.querySelectorAll('.status-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+            container.querySelectorAll('.status-btn').forEach(b => b.classList.remove('active'));
+            btn.classList.add('active');
+            currentRepoFilter = btn.getAttribute('data-repo');
+            localStorage.setItem('catalog_currentRepoFilter', currentRepoFilter);
+            filterSkills();
+        });
+    });
+}
+
 // Render skill cards into DOM
 function renderSkills() {
     skillsContainer.innerHTML = '';
@@ -155,6 +206,7 @@ function renderSkills() {
         card.setAttribute('data-desc', s.description.toLowerCase());
         card.setAttribute('data-name-original', s.name);
         card.setAttribute('data-version', s.version);
+        card.setAttribute('data-repo', s.repo_name || 'community');
         
         const isInstalledGemini = installedGemini.has(s.name);
         const isInstalledClaude = installedClaude.has(s.name);
@@ -271,11 +323,12 @@ function filterSkills() {
             matchesStatus = needsUpdate;
         }
 
+        const matchesRepo = (currentRepoFilter === 'all' || s.repo_name === currentRepoFilter);
         const matchesSearch = searchQuery === '' || 
             s.name.toLowerCase().includes(searchQuery) || 
             s.description.toLowerCase().includes(searchQuery);
             
-        if (matchesSearch && matchesStatus) {
+        if (matchesSearch && matchesStatus && matchesRepo) {
             categoryStats[s.group].found++;
             categoryStats["all"].found++;
         }
@@ -286,6 +339,7 @@ function filterSkills() {
         const name = card.getAttribute('data-name');
         const desc = card.getAttribute('data-desc');
         const originalName = card.getAttribute('data-name-original');
+        const repoAttr = card.getAttribute('data-repo');
 
         const matchesFilter = (currentFilter === 'all' || cat === currentFilter);
         const matchesSearch = (
@@ -308,7 +362,9 @@ function filterSkills() {
             matchesStatus = needsUpdate;
         }
 
-        if (matchesFilter && matchesSearch && matchesStatus) {
+        const matchesRepo = (currentRepoFilter === 'all' || repoAttr === currentRepoFilter);
+
+        if (matchesFilter && matchesSearch && matchesStatus && matchesRepo) {
             card.style.display = 'flex';
             visibleCount++;
         } else {
@@ -471,16 +527,15 @@ async function loadRepositories() {
         list.innerHTML = '';
         repos.forEach(r => {
             const isDefault = r.is_default ? ' (domyślne)' : '';
-            const removeBtn = r.is_default ? '' : `<button onclick="removeRepository('${r.name}')" style="background: rgba(239, 68, 68, 0.15); border: 1px solid rgba(239, 68, 68, 0.3); color: #ef4444; padding: 4px 10px; border-radius: 8px; font-size: 0.75rem; cursor: pointer;">Usuń</button>`;
+            const removeBtn = `<button onclick="removeRepository('${r.name}')" style="background: rgba(239, 68, 68, 0.15); border: 1px solid rgba(239, 68, 68, 0.3); color: #ef4444; padding: 4px 10px; border-radius: 8px; font-size: 0.75rem; cursor: pointer;">Usuń</button>`;
             const updateBtn = `<button onclick="updateRepository('${r.name}', this)" style="background: rgba(16, 185, 129, 0.15); border: 1px solid rgba(16, 185, 129, 0.3); color: #10b981; padding: 4px 10px; border-radius: 8px; font-size: 0.75rem; cursor: pointer; margin-right: 6px;">Aktualizuj</button>`;
             list.innerHTML += `
-                <div class="repo-item" style="display: flex; justify-content: space-between; align-items: center; padding: 12px; border-bottom: 1px solid var(--border-color);">
-                    <div class="repo-info">
-                        <h4 style="margin: 0 0 4px 0;">${r.name}${isDefault}</h4>
-                        <p style="font-family: var(--font-mono); font-size: 0.7rem; margin: 0 0 2px 0;">URL: ${r.url}</p>
-                        <p style="font-size: 0.7rem; color: var(--text-muted); margin: 0;">Ścieżka: ${r.path}</p>
+                <div class="repo-item" style="display: flex; justify-content: space-between; align-items: center; padding: 6px 12px; margin-bottom: 4px; border: 1px solid var(--border-color); border-radius: 8px;" title="Ścieżka lokalna: ${r.path}">
+                    <div class="repo-info" style="display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; margin-right: 12px;">
+                        <h4 style="margin: 0; font-size: 0.85rem; color: #fff; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">${r.name}${isDefault}</h4>
+                        <p style="font-family: var(--font-mono); font-size: 0.65rem; color: var(--text-secondary); margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 320px;">${r.url}</p>
                     </div>
-                    <div style="display: flex; align-items: center;">
+                    <div style="display: flex; align-items: center; flex-shrink: 0;">
                         ${updateBtn}
                         ${removeBtn}
                     </div>

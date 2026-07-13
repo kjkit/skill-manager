@@ -4,14 +4,7 @@ import subprocess
 from backend.config import BASE_DIR, REPO_PATH, REPOS_CONFIG_PATH, safe_remove
 
 def get_repositories():
-    repos = []
-    if os.path.exists(REPOS_CONFIG_PATH):
-        try:
-            with open(REPOS_CONFIG_PATH, "r", encoding="utf-8") as f:
-                repos = json.load(f)
-        except Exception:
-            pass
-    if not repos:
+    if not os.path.exists(REPOS_CONFIG_PATH):
         repos = [{
             "name": "agentic-awesome-skills",
             "url": "https://github.com/sickn33/agentic-awesome-skills.git",
@@ -24,7 +17,13 @@ def get_repositories():
                 json.dump(repos, f, indent=2, ensure_ascii=False)
         except Exception:
             pass
-    return repos
+        return repos
+        
+    try:
+        with open(REPOS_CONFIG_PATH, "r", encoding="utf-8") as f:
+            return json.load(f)
+    except Exception:
+        return []
 
 def add_repository(url, name=None):
     if not name:
@@ -67,8 +66,7 @@ def remove_repository(name):
         
     for r in repos:
         if r.get("name") == name:
-            if not r.get("is_default"):
-                safe_remove(r.get("path"))
+            safe_remove(r.get("path"))
             break
             
     with open(REPOS_CONFIG_PATH, "w", encoding="utf-8") as f:

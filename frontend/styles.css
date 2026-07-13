@@ -585,9 +585,10 @@ main {
     border: 1px solid var(--border-color);
     border-radius: 16px;
     width: 90%;
-    max-width: 600px;
+    max-width: 650px;
+    max-height: 95vh;
     box-shadow: 0 20px 50px rgba(0, 0, 0, 0.5);
-    overflow: hidden;
+    overflow-y: auto;
     transform: scale(0.95);
     transition: transform 0.3s ease;
 }
@@ -632,7 +633,7 @@ main {
 }
 
 .repo-list-container {
-    max-height: 200px;
+    max-height: 480px;
     overflow-y: auto;
 }
 

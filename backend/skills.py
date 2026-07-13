@@ -6,6 +6,50 @@ import subprocess
 from backend.config import BASE_DIR, REPO_PATH, CLI_PATH, CLAUDE_PATH, safe_remove, get_high_level_group
 from backend.repositories import get_repositories
 
+def parse_frontmatter_description(content):
+    if not content.startswith("---"):
+        return None
+    parts = content.split("---", 2)
+    if len(parts) < 3:
+        return None
+    yaml_text = parts[1]
+    
+    lines = yaml_text.split("\n")
+    description_lines = []
+    in_description = False
+    indentation = 0
+    
+    for line in lines:
+        if not line.strip():
+            if in_description:
+                description_lines.append("")
+            continue
+            
+        if in_description:
+            line_indent = len(line) - len(line.lstrip())
+            if line_indent > indentation:
+                description_lines.append(line.strip())
+            else:
+                in_description = False
+                
+        if not in_description:
+            stripped = line.strip()
+            if stripped.startswith("description:") or stripped.startswith("summary:"):
+                key_part, *val_parts = stripped.split(":", 1)
+                val = val_parts[0].strip() if val_parts else ""
+                
+                if val in [">", "|", ">-", "|-"]:
+                    in_description = True
+                    indentation = len(line) - len(line.lstrip())
+                else:
+                    desc = val.strip().strip('"').strip("'")
+                    if desc:
+                        return desc
+                        
+    if description_lines:
+        return " ".join([l for l in description_lines if l]).strip()
+    return None
+
 def scan_repo_skills(repo_path, repo_name):
     skills = []
     index_file = os.path.join(repo_path, "skills_index.json")
@@ -34,14 +78,7 @@ def scan_repo_skills(repo_path, repo_name):
             try:
                 with open(skill_md_path, "r", encoding="utf-8") as f:
                     content = f.read(1000)
-                    if content.startswith("---"):
-                        parts = content.split("---", 2)
-                        if len(parts) >= 3:
-                            yaml_text = parts[1]
-                            for line in yaml_text.split("\n"):
-                                if line.startswith("description:") or line.startswith("summary:"):
-                                    description = line.split(":", 1)[1].strip().strip('"').strip("'")
-                                    break
+                    description = parse_frontmatter_description(content)
                     if not description:
                         lines = [line.strip() for line in content.split("\n") if line.strip() and not line.startswith("#") and not line.startswith("---")]
                         if lines:

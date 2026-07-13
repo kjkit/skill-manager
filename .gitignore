@@ -9,7 +9,7 @@ versions_cache.json
 # Local configurations and cloned repos
 agentic-awesome-skills/
 repositories/
-repositories.json
+
 
 # IDEs
 .idea/

@@ -92,6 +92,49 @@ def api_validate_project_path(path: str = Query(...)):
     else:
         return {"valid": False, "reason": "Folder nie istnieje lub nie jest katalogiem."}
 
+@app.post("/api/select_project_folder")
+def api_select_project_folder():
+    try:
+        import sys
+        selected_path = None
+        
+        # 1. Try PowerShell script
+        ps_script = os.path.join(BASE_DIR, "backend", "select_folder.ps1")
+        if os.path.exists(ps_script):
+            res = subprocess.run(
+                ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", ps_script],
+                capture_output=True, text=True, encoding="utf-8"
+            )
+            selected_path = res.stdout.strip()
+
+        # 2. Try VBScript fallback
+        if not selected_path:
+            vbs_script = os.path.join(BASE_DIR, "backend", "select_folder.vbs")
+            if os.path.exists(vbs_script):
+                res = subprocess.run(
+                    ["cscript", "//nologo", vbs_script],
+                    capture_output=True, text=True, encoding="utf-8"
+                )
+                selected_path = res.stdout.strip()
+
+        # 3. Try Python fallback
+        if not selected_path:
+            py_script = os.path.join(BASE_DIR, "backend", "select_folder.py")
+            if os.path.exists(py_script):
+                res = subprocess.run(
+                    [sys.executable, py_script],
+                    capture_output=True, text=True, encoding="utf-8"
+                )
+                selected_path = res.stdout.strip()
+
+        if selected_path and os.path.exists(selected_path) and os.path.isdir(selected_path):
+            abs_path = os.path.abspath(selected_path)
+            return {"status": "success", "path": abs_path}
+        else:
+            return {"status": "cancelled", "path": None}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
 @app.get("/api/repositories")
 def api_get_repos():
     repos = get_repositories()

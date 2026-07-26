@@ -574,6 +574,17 @@ function renderSkills() {
                 </div>
             `;
         }
+        let scopeBadgesHtml = '';
+        if (isInstalledGemini || isInstalledClaude) {
+            let badges = [];
+            if (isProjGemini || isProjClaude) {
+                badges.push(`<span style="font-size: 0.7rem; font-weight: 700; color: #60a5fa; background: rgba(59, 130, 246, 0.15); border: 1px solid rgba(59, 130, 246, 0.3); padding: 2px 7px; border-radius: 6px; display: inline-flex; align-items: center; gap: 4px;" title="Zainstalowane w projekcie lokalnym (.agents/skills lub .claude/skills)">📁 Projekt</span>`);
+            }
+            if (isGlobalGemini || isGlobalClaude) {
+                badges.push(`<span style="font-size: 0.7rem; font-weight: 700; color: #c084fc; background: rgba(139, 92, 246, 0.15); border: 1px solid rgba(139, 92, 246, 0.3); padding: 2px 7px; border-radius: 6px; display: inline-flex; align-items: center; gap: 4px;" title="Zainstalowane globalnie w systemie (~/.gemini/skills lub ~/.claude/skills)">🌐 Globalna</span>`);
+            }
+            scopeBadgesHtml = badges.join('');
+        }
 
         card.innerHTML = `
             ${checkboxHtml}
@@ -590,17 +601,18 @@ function renderSkills() {
             </div>
             <div class="card-footer" style="display: flex; flex-direction: column; gap: 10px; width: 100%;">
                 <div style="display: flex; justify-content: space-between; align-items: center; width: 100%;">
-                    <span class="skill-source" style="font-size: 0.75rem;">${s.repo_name || 'community'}</span>
-                    <div style="display: flex; gap: 10px;">
+                    <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap;">
+                        <span class="skill-source" style="font-size: 0.75rem;">${s.repo_name || 'community'}</span>
+                        ${scopeBadgesHtml}
+                    </div>
+                    <div style="display: flex; gap: 8px;">
                         ${projectPath ? `
-                            <div style="display: flex; flex-direction: column; gap: 4px; align-items: flex-end;">
-                                <span style="font-size: 0.72rem; color: var(--text-secondary);" title="Globalnie: ${isGlobalGemini ? 'Tak' : 'Nie'}, W projekcie: ${isProjGemini ? 'Tak' : 'Nie'}">
-                                    AGY: G${isGlobalGemini ? '🟢' : '⚪'} P${isProjGemini ? '🟢' : '⚪'}
-                                </span>
-                                <span style="font-size: 0.72rem; color: var(--text-secondary);" title="Globalnie: ${isGlobalClaude ? 'Tak' : 'Nie'}, W projekcie: ${isProjClaude ? 'Tak' : 'Nie'}">
-                                    Claude: G${isGlobalClaude ? '🟢' : '⚪'} P${isProjClaude ? '🟢' : '⚪'}
-                                </span>
-                            </div>
+                            <span style="font-size: 0.72rem; color: var(--text-secondary);" title="Globalnie: ${isGlobalGemini ? 'Tak' : 'Nie'}, W projekcie: ${isProjGemini ? 'Tak' : 'Nie'}">
+                                AGY: G${isGlobalGemini ? '🟢' : '⚪'} P${isProjGemini ? '🟢' : '⚪'}
+                            </span>
+                            <span style="font-size: 0.72rem; color: var(--text-secondary);" title="Globalnie: ${isGlobalClaude ? 'Tak' : 'Nie'}, W projekcie: ${isProjClaude ? 'Tak' : 'Nie'}">
+                                Claude: G${isGlobalClaude ? '🟢' : '⚪'} P${isProjClaude ? '🟢' : '⚪'}
+                            </span>
                         ` : `
                             <span style="font-size: 0.75rem; color: var(--text-secondary);">AGY ${isGlobalGemini ? '🟢' : '⚪'}</span>
                             <span style="font-size: 0.75rem; color: var(--text-secondary);">Claude ${isGlobalClaude ? '🟢' : '⚪'}</span>
@@ -618,6 +630,8 @@ function renderSkills() {
 
 function updateStatusFilterCounts() {
     let installedCount = 0;
+    let installedProjectCount = 0;
+    let installedGlobalCount = 0;
     let notInstalledCount = 0;
     let toUpdateCount = 0;
     let vulnerableCount = 0;
@@ -635,12 +649,17 @@ function updateStatusFilterCounts() {
         const isInstalledClaude = isGlobalClaude || isProjClaude;
 
         const isInstalled = activeSystem === 'gemini' ? isInstalledGemini : isInstalledClaude;
+        const isProj = activeSystem === 'gemini' ? isProjGemini : isProjClaude;
+        const isGlobal = activeSystem === 'gemini' ? isGlobalGemini : isGlobalClaude;
         const meta = installedMeta[s.name] || {};
         const hasUpdate = meta.version && meta.version !== s.version;
         const needsUpdate = isInstalled && hasUpdate;
 
         if (isInstalled) installedCount++;
         else notInstalledCount++;
+
+        if (isProj) installedProjectCount++;
+        if (isGlobal) installedGlobalCount++;
 
         if (needsUpdate) toUpdateCount++;
 
@@ -650,6 +669,8 @@ function updateStatusFilterCounts() {
 
     const btnAll = document.querySelector('#status-tabs-container .status-btn[data-status="all"]');
     const btnInstalled = document.querySelector('#status-tabs-container .status-btn[data-status="installed"]');
+    const btnInstalledProj = document.querySelector('#status-tabs-container .status-btn[data-status="installed-project"]');
+    const btnInstalledGlobal = document.querySelector('#status-tabs-container .status-btn[data-status="installed-global"]');
     const btnNotInstalled = document.querySelector('#status-tabs-container .status-btn[data-status="not-installed"]');
     const btnToUpdate = document.querySelector('#status-tabs-container .status-btn[data-status="to-update"]');
     const btnVulnerable = document.querySelector('#status-tabs-container .status-btn[data-status="vulnerable"]');
@@ -657,6 +678,8 @@ function updateStatusFilterCounts() {
 
     if (btnAll) btnAll.innerHTML = `Wszystkie (${filteredRepoSkills.length})`;
     if (btnInstalled) btnInstalled.innerHTML = `<span style="display: inline-block; width: 8px; height: 8px; background: #10b981; border-radius: 50%; margin-right: 6px;"></span>Zainstalowane (${installedCount})`;
+    if (btnInstalledProj) btnInstalledProj.innerHTML = `<span style="display: inline-block; width: 8px; height: 8px; background: #3b82f6; border-radius: 50%; margin-right: 6px;"></span>W projekcie (${installedProjectCount})`;
+    if (btnInstalledGlobal) btnInstalledGlobal.innerHTML = `<span style="display: inline-block; width: 8px; height: 8px; background: #8b5cf6; border-radius: 50%; margin-right: 6px;"></span>Globalnie (${installedGlobalCount})`;
     if (btnNotInstalled) btnNotInstalled.innerHTML = `<span style="display: inline-block; width: 8px; height: 8px; background: #64748b; border-radius: 50%; margin-right: 6px;"></span>Niezainstalowane (${notInstalledCount})`;
     if (btnToUpdate) btnToUpdate.innerHTML = `<span style="display: inline-block; width: 8px; height: 8px; background: #f59e0b; border-radius: 50%; margin-right: 6px;"></span>Do aktualizacji (${toUpdateCount})`;
     if (btnVulnerable) btnVulnerable.innerHTML = `<span style="display: inline-block; width: 8px; height: 8px; background: #ef4444; border-radius: 50%; margin-right: 6px;"></span>Uwaga: podatność! (${vulnerableCount})`;
@@ -681,7 +704,17 @@ function filterSkills() {
         });
         categoryStats["all"].total++;
         
-        const isInstalled = activeSystem === 'gemini' ? installedGemini.has(s.name) : installedClaude.has(s.name);
+        const isGlobalGemini = installedGemini.has(s.name);
+        const isProjGemini = installedGeminiProject.has(s.name);
+        const isInstalledGemini = isGlobalGemini || isProjGemini;
+
+        const isGlobalClaude = installedClaude.has(s.name);
+        const isProjClaude = installedClaudeProject.has(s.name);
+        const isInstalledClaude = isGlobalClaude || isProjClaude;
+
+        const isInstalled = activeSystem === 'gemini' ? isInstalledGemini : isInstalledClaude;
+        const isProj = activeSystem === 'gemini' ? isProjGemini : isProjClaude;
+        const isGlobal = activeSystem === 'gemini' ? isGlobalGemini : isGlobalClaude;
         const meta = installedMeta[s.name] || {};
         const hasUpdate = meta.version && meta.version !== s.version;
         const needsUpdate = isInstalled && hasUpdate;
@@ -689,6 +722,10 @@ function filterSkills() {
         let matchesStatus = true;
         if (currentStatusFilter === 'installed') {
             matchesStatus = isInstalled;
+        } else if (currentStatusFilter === 'installed-project') {
+            matchesStatus = isProj;
+        } else if (currentStatusFilter === 'installed-global') {
+            matchesStatus = isGlobal;
         } else if (currentStatusFilter === 'not-installed') {
             matchesStatus = !isInstalled;
         } else if (currentStatusFilter === 'to-update') {
@@ -728,7 +765,18 @@ function filterSkills() {
             desc.includes(searchQuery)
         );
 
-        const isInstalled = activeSystem === 'gemini' ? installedGemini.has(originalName) : installedClaude.has(originalName);
+        const isGlobalGemini = installedGemini.has(originalName);
+        const isProjGemini = installedGeminiProject.has(originalName);
+        const isInstalledGemini = isGlobalGemini || isProjGemini;
+
+        const isGlobalClaude = installedClaude.has(originalName);
+        const isProjClaude = installedClaudeProject.has(originalName);
+        const isInstalledClaude = isGlobalClaude || isProjClaude;
+
+        const isInstalled = activeSystem === 'gemini' ? isInstalledGemini : isInstalledClaude;
+        const isProj = activeSystem === 'gemini' ? isProjGemini : isProjClaude;
+        const isGlobal = activeSystem === 'gemini' ? isGlobalGemini : isGlobalClaude;
+
         const meta = installedMeta[originalName] || {};
         const skillVersion = card.getAttribute('data-version');
         const hasUpdate = meta.version && meta.version !== skillVersion;
@@ -737,6 +785,10 @@ function filterSkills() {
         let matchesStatus = true;
         if (currentStatusFilter === 'installed') {
             matchesStatus = isInstalled;
+        } else if (currentStatusFilter === 'installed-project') {
+            matchesStatus = isProj;
+        } else if (currentStatusFilter === 'installed-global') {
+            matchesStatus = isGlobal;
         } else if (currentStatusFilter === 'not-installed') {
             matchesStatus = !isInstalled;
         } else if (currentStatusFilter === 'to-update') {
@@ -1401,6 +1453,8 @@ async function openSkillEditorModal(skillName, skillPath = '', repoName = '') {
             textarea.disabled = false;
             saveBtn.disabled = false;
             textarea.focus();
+            textarea.scrollTop = 0;
+            textarea.setSelectionRange(0, 0);
         } else {
             await showCustomAlert("Błąd", "Nie udało się pobrać treści skilla: " + data.detail, "error");
             closeSkillEditorModal();
@@ -1483,6 +1537,98 @@ if (editorTextarea) {
             saveSkillContent();
         }
     });
+}
+
+async function browseProjectFolder() {
+    const btn = document.getElementById('browse-project-btn');
+    const originalText = btn ? btn.innerHTML : '';
+    if (btn) {
+        btn.innerHTML = '📂 Otwieranie...';
+        btn.disabled = true;
+    }
+    
+    let pathSelected = false;
+    try {
+        // Try backend API first (PowerShell / VBScript / Python dialog)
+        const res = await fetch('/api/select_project_folder', { method: 'POST' });
+        const data = await res.json();
+        
+        if (data.status === 'success' && data.path) {
+            projectPath = data.path;
+            const input = document.getElementById('project-path-input');
+            if (input) input.value = projectPath;
+            localStorage.setItem('catalog_projectPath', projectPath);
+            await showCustomAlert("Wybrano projekt", `Aktywny projekt lokalny: ${projectPath}`, "success");
+            init();
+            pathSelected = true;
+        } else if (data.status === 'cancelled') {
+            pathSelected = true;
+        }
+    } catch (e) {
+        console.warn("Backend folder selector failed, using HTML5/Prompt fallback:", e);
+    } finally {
+        if (btn) {
+            btn.innerHTML = originalText;
+            btn.disabled = false;
+        }
+    }
+
+    if (!pathSelected) {
+        const folderInput = document.getElementById('folder-picker-input');
+        if (folderInput) {
+            folderInput.value = '';
+            folderInput.click();
+        } else {
+            const manualPath = prompt("Podaj pełną ścieżkę do folderu projektu (np. C:\\projekty\\moj-projekt):", projectPath || '');
+            if (manualPath && manualPath.trim()) {
+                setProjectPathManual(manualPath.trim());
+            }
+        }
+    }
+}
+
+// Handle HTML5 folder picker selection
+const folderInput = document.getElementById('folder-picker-input');
+if (folderInput) {
+    folderInput.addEventListener('change', async (e) => {
+        const files = e.target.files;
+        if (!files || files.length === 0) return;
+        
+        let path = '';
+        if (files[0].path) {
+            const fullFilePath = files[0].path;
+            const relPath = files[0].webkitRelativePath;
+            if (relPath && fullFilePath.endsWith(relPath.replace(/\//g, '\\'))) {
+                path = fullFilePath.substring(0, fullFilePath.length - relPath.length).replace(/[\\\/]$/, '');
+            } else {
+                path = fullFilePath.substring(0, fullFilePath.lastIndexOf('\\'));
+            }
+        }
+
+        if (!path) {
+            const manualPath = prompt("Wybieranie zakończone. Podaj pełną bezwzględną ścieżkę do tego folderu (np. C:\\projekty\\moj-projekt):", "");
+            if (manualPath && manualPath.trim()) path = manualPath.trim();
+        }
+
+        if (path) {
+            setProjectPathManual(path);
+        }
+    });
+}
+
+async function setProjectPathManual(path) {
+    const valRes = await fetch(`/api/validate_project_path?path=${encodeURIComponent(path)}`);
+    const valData = await valRes.json();
+    if (valData.valid) {
+        projectPath = valData.path;
+        const input = document.getElementById('project-path-input');
+        if (input) input.value = projectPath;
+        localStorage.setItem('catalog_projectPath', projectPath);
+        await showCustomAlert("Wybrano projekt", `Aktywny projekt lokalny: ${projectPath}`, "success");
+        init();
+    } else {
+        await showCustomAlert("Błąd ścieżki", valData.reason || "Niepoprawna ścieżka", "error");
+    }
 }
 
 // Start

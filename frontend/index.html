@@ -13,13 +13,17 @@
 <body>
 
     <header>
-        <div class="logo-area" style="display: flex; align-items: center; justify-content: space-between; width: 100%;">
-            <div style="display: flex; align-items: center; gap: 8px;">
-                <button class="system-header-btn active" id="sys-btn-gemini" onclick="selectSystem('gemini')">ANTIGRAVITY</button>
-                <span style="color: var(--text-muted); font-weight: 600;">/</span>
-                <button class="system-header-btn" id="sys-btn-claude" onclick="selectSystem('claude')">CLAUDE AI</button>
-                <span style="color: var(--text-muted); font-weight: 600;">/</span>
-                <span style="color: var(--primary); font-weight: 700; letter-spacing: 0.05em; font-size: 0.8rem;">WSZYSTKIE UMIEJĘTNOŚCI</span>
+        <div class="logo-area" style="display: flex; align-items: center; justify-content: space-between; width: 100%; gap: 12px; flex-wrap: wrap;">
+            <div style="display: flex; align-items: center; gap: 12px;">
+                <div class="app-brand-badge" style="display: flex; align-items: center; gap: 8px; background: rgba(139, 92, 246, 0.15); border: 1px solid rgba(139, 92, 246, 0.3); padding: 5px 14px; border-radius: 12px;">
+                    <span style="font-size: 1.1rem;">⚡</span>
+                    <span style="font-weight: 800; font-size: 0.95rem; color: #fff; font-family: var(--font-display); letter-spacing: -0.01em;">Repozytorium umiejętności agenta</span>
+                </div>
+                <div style="display: flex; align-items: center; gap: 6px;">
+                    <button class="system-header-btn active" id="sys-btn-gemini" onclick="selectSystem('gemini')">ANTIGRAVITY</button>
+                    <span style="color: var(--text-muted); font-weight: 600;">/</span>
+                    <button class="system-header-btn" id="sys-btn-claude" onclick="selectSystem('claude')">CLAUDE AI</button>
+                </div>
             </div>
             <button onclick="toggleRepoModal()" style="background: rgba(139, 92, 246, 0.15); border: 1px solid rgba(139, 92, 246, 0.3); color: #c084fc; padding: 6px 16px; border-radius: 12px; font-size: 0.8rem; font-weight: 600; cursor: pointer; display: flex; align-items: center; gap: 6px; transition: all 0.2s;">
                 📁 Repozytoria
@@ -34,12 +38,16 @@
             <!-- Stats rendered dynamically -->
         </div>
 
-        <div class="project-selector-container" style="margin-top: 15px; margin-bottom: 20px; display: flex; align-items: center; gap: 10px; background: rgba(255, 255, 255, 0.03); padding: 12px 18px; border-radius: 16px; border: 1px solid var(--border-color); backdrop-filter: blur(10px);">
+        <div class="project-selector-container" style="margin-top: 15px; margin-bottom: 20px; display: flex; align-items: center; gap: 10px; background: rgba(255, 255, 255, 0.03); padding: 12px 18px; border-radius: 16px; border: 1px solid var(--border-color); backdrop-filter: blur(10px); flex-wrap: wrap;">
+            <input type="file" id="folder-picker-input" webkitdirectory directory style="display: none;">
             <span style="font-size: 0.85rem; font-weight: 600; color: var(--text-secondary); display: flex; align-items: center; gap: 6px;">
                 📁 Projekt lokalny:
             </span>
-            <input type="text" id="project-path-input" placeholder="Wklej ścieżkę do projektu (np. C:\projekty\mój-projekt) i naciśnij Enter..." style="flex: 1; background: var(--bg-surface); border: 1px solid var(--border-color); color: #fff; padding: 8px 14px; border-radius: 10px; font-size: 0.85rem; transition: border-color 0.2s;">
-            <div style="display: flex; align-items: center; gap: 8px;">
+            <input type="text" id="project-path-input" placeholder="Wklej ścieżkę do projektu (np. C:\projekty\mój-projekt) lub kliknij Wybierz folder..." style="flex: 1; min-width: 260px; background: var(--bg-surface); border: 1px solid var(--border-color); color: #fff; padding: 8px 14px; border-radius: 10px; font-size: 0.85rem; transition: border-color 0.2s;">
+            <button id="browse-project-btn" onclick="browseProjectFolder()" style="background: rgba(59, 130, 246, 0.15); border: 1px solid rgba(59, 130, 246, 0.3); color: #60a5fa; padding: 8px 14px; border-radius: 10px; font-size: 0.8rem; font-weight: 600; cursor: pointer; display: flex; align-items: center; gap: 6px; transition: all 0.2s; white-space: nowrap;">
+                📂 Wybierz folder
+            </button>
+            <div style="display: flex; align-items: center; gap: 8px; background: rgba(0,0,0,0.2); padding: 6px 12px; border-radius: 8px; border: 1px solid var(--border-color);">
                 <span id="project-status-dot" style="width: 10px; height: 10px; background: #64748b; border-radius: 50%; display: inline-block; transition: background-color 0.2s;" title="Brak aktywnego projektu"></span>
                 <span id="project-status-text" style="font-size: 0.8rem; color: var(--text-muted); font-weight: 600;">Instalacja globalna</span>
             </div>
@@ -69,6 +77,14 @@
                 <button class="status-btn" data-status="installed">
                     <span style="display: inline-block; width: 8px; height: 8px; background: #10b981; border-radius: 50%; margin-right: 6px;"></span>
                     Zainstalowane
+                </button>
+                <button class="status-btn" data-status="installed-project">
+                    <span style="display: inline-block; width: 8px; height: 8px; background: #3b82f6; border-radius: 50%; margin-right: 6px;"></span>
+                    W projekcie
+                </button>
+                <button class="status-btn" data-status="installed-global">
+                    <span style="display: inline-block; width: 8px; height: 8px; background: #8b5cf6; border-radius: 50%; margin-right: 6px;"></span>
+                    Globalnie
                 </button>
                 <button class="status-btn" data-status="not-installed">
                     <span style="display: inline-block; width: 8px; height: 8px; background: #64748b; border-radius: 50%; margin-right: 6px;"></span>

@@ -7,22 +7,219 @@ const noResults = document.getElementById('no-results-element');
 const loadingSpinner = document.getElementById('loading-spinner');
 
 let skills = [];
+let skillVulnerabilities = {};
 let installedGemini = new Set();
 let installedClaude = new Set();
 let installedMeta = {};
 let activeSystem = 'gemini';
 let currentStatusFilter = 'all';
-let currentFilter = 'all';
+let currentFilters = new Set();
 let currentRepoFilter = 'all';
 let searchQuery = '';
+let projectPath = '';
+let installedGeminiProject = new Set();
+let installedClaudeProject = new Set();
+
+// Scroll Lock Management Helper
+function updateBodyScrollLock() {
+    const activeModals = document.querySelectorAll('.modal-overlay.active, .custom-modal-overlay.active');
+    if (activeModals.length > 0) {
+        document.body.classList.add('modal-open');
+    } else {
+        document.body.classList.remove('modal-open');
+    }
+}
+
+// Custom Theme Alert/Confirm Dialog Helper Functions
+function showCustomAlert(title, message, type = 'info') {
+    return new Promise((resolve) => {
+        const modal = document.getElementById('custom-dialog-modal');
+        const titleEl = document.getElementById('custom-dialog-title');
+        const msgEl = document.getElementById('custom-dialog-message');
+        const okBtn = document.getElementById('custom-dialog-ok');
+        const cancelBtn = document.getElementById('custom-dialog-cancel');
+        const iconEl = modal.querySelector('.custom-dialog-icon');
+        
+        let icon = 'ℹ️';
+        if (type === 'error') icon = '❌';
+        else if (type === 'warning') icon = '⚠️';
+        else if (type === 'success') icon = '✅';
+        
+        if (iconEl) iconEl.textContent = icon;
+        titleEl.textContent = title;
+        msgEl.textContent = message;
+        
+        cancelBtn.style.display = 'none';
+        modal.classList.add('active');
+        updateBodyScrollLock();
+        
+        const handleOk = () => {
+            modal.classList.remove('active');
+            updateBodyScrollLock();
+            okBtn.removeEventListener('click', handleOk);
+            resolve();
+        };
+        okBtn.addEventListener('click', handleOk);
+    });
+}
+
+function showCustomConfirm(title, message, okLabel = 'Tak', cancelLabel = 'Nie') {
+    return new Promise((resolve) => {
+        const modal = document.getElementById('custom-dialog-modal');
+        const titleEl = document.getElementById('custom-dialog-title');
+        const msgEl = document.getElementById('custom-dialog-message');
+        const okBtn = document.getElementById('custom-dialog-ok');
+        const cancelBtn = document.getElementById('custom-dialog-cancel');
+        const iconEl = modal.querySelector('.custom-dialog-icon');
+        
+        if (iconEl) iconEl.textContent = '❓';
+        titleEl.textContent = title;
+        msgEl.textContent = message;
+        
+        okBtn.textContent = okLabel;
+        cancelBtn.textContent = cancelLabel;
+        
+        cancelBtn.style.display = 'block';
+        modal.classList.add('active');
+        updateBodyScrollLock();
+        
+        const handleOk = () => {
+            modal.classList.remove('active');
+            updateBodyScrollLock();
+            cleanup();
+            resolve(true);
+        };
+        
+        const handleCancel = () => {
+            modal.classList.remove('active');
+            updateBodyScrollLock();
+            cleanup();
+            resolve(false);
+        };
+        
+        const cleanup = () => {
+            okBtn.removeEventListener('click', handleOk);
+            cancelBtn.removeEventListener('click', handleCancel);
+        };
+        
+        okBtn.addEventListener('click', handleOk);
+        cancelBtn.addEventListener('click', handleCancel);
+    });
+}
+
+function showCustomPrompt(title, message, defaultValue = '') {
+    return new Promise((resolve) => {
+        const modal = document.getElementById('custom-dialog-modal');
+        const titleEl = document.getElementById('custom-dialog-title');
+        const msgEl = document.getElementById('custom-dialog-message');
+        const okBtn = document.getElementById('custom-dialog-ok');
+        const cancelBtn = document.getElementById('custom-dialog-cancel');
+        const iconEl = modal.querySelector('.custom-dialog-icon');
+        
+        if (iconEl) iconEl.textContent = '✏️';
+        titleEl.textContent = title;
+        
+        msgEl.innerHTML = `
+            <div style="margin-bottom: 12px;">${message}</div>
+            <input type="text" id="custom-prompt-input" value="${defaultValue.replace(/"/g, '&quot;')}" style="width: 100%; padding: 10px; border-radius: 8px; border: 1px solid var(--border-color); background: rgba(0,0,0,0.2); color: #fff; font-size: 0.9rem; outline: none; box-sizing: border-box;">
+        `;
+        
+        cancelBtn.style.display = 'block';
+        modal.classList.add('active');
+        updateBodyScrollLock();
+        
+        const inputEl = document.getElementById('custom-prompt-input');
+        if (inputEl) {
+            inputEl.focus();
+            inputEl.select();
+            inputEl.addEventListener('keyup', (e) => {
+                if (e.key === 'Enter') handleOk();
+            });
+        }
+        
+        const handleOk = () => {
+            const val = inputEl ? inputEl.value.trim() : '';
+            modal.classList.remove('active');
+            updateBodyScrollLock();
+            cleanup();
+            resolve(val);
+        };
+        
+        const handleCancel = () => {
+            modal.classList.remove('active');
+            updateBodyScrollLock();
+            cleanup();
+            resolve(null);
+        };
+        
+        const cleanup = () => {
+            okBtn.removeEventListener('click', handleOk);
+            cancelBtn.removeEventListener('click', handleCancel);
+        };
+        
+        okBtn.addEventListener('click', handleOk);
+        cancelBtn.addEventListener('click', handleCancel);
+    });
+}
+
+// Vulnerability Detail Modal Logic
+function showVulnerabilityDetails(skillName) {
+    const modal = document.getElementById('vulnerability-modal');
+    const listContainer = document.getElementById('vulnerability-list-container');
+    const findings = skillVulnerabilities[skillName] || [];
+    
+    listContainer.innerHTML = '';
+    
+    if (findings.length === 0) {
+        listContainer.innerHTML = '<div style="color: var(--text-secondary); text-align: center; padding: 20px;">Brak szczegółów podatności.</div>';
+    } else {
+        findings.forEach(f => {
+            const severityClass = (f.severity || 'low').toLowerCase();
+            const severityLabel = severityClass === 'high' ? 'Wysoki' : (severityClass === 'medium' ? 'Średni' : 'Niski');
+            
+            listContainer.innerHTML += `
+                <div class="vuln-item">
+                    <div class="vuln-item-header">
+                        <span class="vuln-severity ${severityClass}">${severityLabel}</span>
+                        <span class="vuln-meta">${f.issue_code || 'CODE'}</span>
+                    </div>
+                    <h4 class="vuln-title">${f.title || 'Podatność'}</h4>
+                    <p class="vuln-desc">${f.description || ''}</p>
+                    <div class="vuln-meta" style="margin-top: 4px;">
+                        Plik: ${f.file || 'SKILL.md'} | Linia: ${f.line || '?'}
+                    </div>
+                </div>
+            `;
+        });
+    }
+    
+    modal.classList.add('active');
+    updateBodyScrollLock();
+}
+
+function closeVulnerabilityModal() {
+    const modal = document.getElementById('vulnerability-modal');
+    if (modal) {
+        modal.classList.remove('active');
+        updateBodyScrollLock();
+    }
+}
 
 // Fetch data from FastAPI backend
 async function init() {
     try {
+        projectPath = localStorage.getItem('catalog_projectPath') || '';
+        const projectInput = document.getElementById('project-path-input');
+        if (projectInput) {
+            projectInput.value = projectPath;
+        }
+
+        const installedUrl = projectPath ? `/api/installed?project_path=${encodeURIComponent(projectPath)}` : '/api/installed';
+
         // Parallel fetch
         const [skillsRes, installedRes, metaRes] = await Promise.all([
             fetch('/api/skills'),
-            fetch('/api/installed'),
+            fetch(installedUrl),
             fetch('/api/installed-meta')
         ]);
         
@@ -30,6 +227,25 @@ async function init() {
         const installedData = await installedRes.json();
         installedGemini = new Set(installedData.gemini || []);
         installedClaude = new Set(installedData.claude || []);
+        installedGeminiProject = new Set(installedData.gemini_project || []);
+        installedClaudeProject = new Set(installedData.claude_project || []);
+        
+        // Update project status indicator dot/text in UI
+        const dot = document.getElementById('project-status-dot');
+        const text = document.getElementById('project-status-text');
+        if (dot && text) {
+            if (projectPath) {
+                dot.style.backgroundColor = '#10b981'; // green
+                text.textContent = `Projekt: ${projectPath.split(/[\\/]/).pop()}`;
+                text.style.color = '#10b981';
+                text.title = projectPath;
+            } else {
+                dot.style.backgroundColor = '#64748b'; // grey
+                text.textContent = 'Instalacja globalna';
+                text.style.color = 'var(--text-muted)';
+                text.title = 'Brak aktywnego projektu';
+            }
+        }
         
         try {
             installedMeta = await metaRes.json();
@@ -42,7 +258,7 @@ async function init() {
 
         // Restore search context
         const savedQuery = localStorage.getItem('catalog_searchQuery');
-        const savedFilter = localStorage.getItem('catalog_currentFilter');
+        const savedFilters = localStorage.getItem('catalog_currentFilters');
         const savedStatusFilter = localStorage.getItem('catalog_currentStatusFilter');
         const savedRepoFilter = localStorage.getItem('catalog_currentRepoFilter');
         const savedSystem = localStorage.getItem('catalog_activeSystem');
@@ -50,8 +266,14 @@ async function init() {
             searchQuery = savedQuery;
             searchInput.value = savedQuery;
         }
-        if (savedFilter) {
-            currentFilter = savedFilter;
+        if (savedFilters) {
+            try {
+                currentFilters = new Set(JSON.parse(savedFilters));
+            } catch (e) {
+                currentFilters = new Set();
+            }
+        } else {
+            currentFilters = new Set();
         }
         if (savedStatusFilter) {
             currentStatusFilter = savedStatusFilter;
@@ -63,6 +285,16 @@ async function init() {
             activeSystem = savedSystem;
         }
         
+        try {
+            const reposCheck = await fetch('/api/repositories');
+            if (reposCheck.ok) {
+                const reposData = await reposCheck.json();
+                if (Array.isArray(reposData) && reposData.some(r => r.snyk_status === 'scanning')) {
+                    startScanPolling();
+                }
+            }
+        } catch (e) {}
+        
         renderStats();
         renderFilters();
         renderRepoFilters();
@@ -72,18 +304,26 @@ async function init() {
 
         updateClearBtnVisibility();
 
-        if (savedFilter) {
-            document.querySelectorAll('.filter-btn').forEach(btn => {
-                if (btn.getAttribute('data-filter') === savedFilter) {
+        // Update active class on filter-btn
+        document.querySelectorAll('.filter-btn').forEach(btn => {
+            const f = btn.getAttribute('data-filter');
+            if (f === 'all') {
+                if (currentFilters.size === 0) {
                     btn.classList.add('active');
                 } else {
                     btn.classList.remove('active');
                 }
-            });
-        }
+            } else {
+                if (currentFilters.has(f)) {
+                    btn.classList.add('active');
+                } else {
+                    btn.classList.remove('active');
+                }
+            }
+        });
 
         if (savedStatusFilter) {
-            document.querySelectorAll('.status-btn').forEach(btn => {
+            document.querySelectorAll('#status-tabs-container .status-btn').forEach(btn => {
                 if (btn.getAttribute('data-status') === savedStatusFilter) {
                     btn.classList.add('active');
                 } else {
@@ -112,17 +352,23 @@ async function init() {
 
 // Render counters at top
 function renderStats() {
-    const groups = {
-        "Wszystkie": skills.length,
-        "Programowanie & Web": skills.filter(s => s.group === "Programowanie & Web").length,
-        "Chmura & DevOps": skills.filter(s => s.group === "Chmura & DevOps").length,
-        "AI & Agentic Systems": skills.filter(s => s.group === "AI & Agentic Systems").length,
-        "Bezpieczeństwo & Audyt": skills.filter(s => s.group === "Bezpieczeństwo & Audyt").length,
-        "Biznes & Marketing": skills.filter(s => s.group === "Biznes & Marketing").length
-    };
+    const allGroups = {};
+    skills.forEach(s => {
+        (s.groups || []).forEach(g => {
+            allGroups[g] = (allGroups[g] || 0) + 1;
+        });
+    });
 
-    statsContainer.innerHTML = '';
-    Object.entries(groups).forEach(([name, val]) => {
+    statsContainer.innerHTML = `
+        <div class="stat-card">
+            <div class="stat-val">${skills.length}</div>
+            <div class="stat-lbl">Wszystkie</div>
+        </div>
+    `;
+
+    // Sort categories by count descending, then alphabetically
+    const sortedGroups = Object.entries(allGroups).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+    sortedGroups.forEach(([name, val]) => {
         statsContainer.innerHTML += `
             <div class="stat-card">
                 <div class="stat-val">${val}</div>
@@ -134,30 +380,45 @@ function renderStats() {
 
 // Render filter tabs dynamically
 function renderFilters() {
-    const counts = {
-        "Programowanie & Web": skills.filter(s => s.group === "Programowanie & Web").length,
-        "Chmura & DevOps": skills.filter(s => s.group === "Chmura & DevOps").length,
-        "AI & Agentic Systems": skills.filter(s => s.group === "AI & Agentic Systems").length,
-        "Bezpieczeństwo & Audyt": skills.filter(s => s.group === "Bezpieczeństwo & Audyt").length,
-        "Biznes & Marketing": skills.filter(s => s.group === "Biznes & Marketing").length,
-        "Automatyzacja & Workflows": skills.filter(s => s.group === "Automatyzacja & Workflows").length,
-        "Inne / Nieskategoryzowane": skills.filter(s => s.group === "Inne / Nieskategoryzowane").length
-    };
+    const counts = {};
+    skills.forEach(s => {
+        (s.groups || []).forEach(g => {
+            counts[g] = (counts[g] || 0) + 1;
+        });
+    });
 
     filterContainer.innerHTML = '<button class="filter-btn active" data-filter="all">Wszystkie</button>';
-    Object.entries(counts).forEach(([name, count]) => {
+    
+    // Sort categories alphabetically
+    const sortedCategories = Object.keys(counts).sort((a, b) => a.localeCompare(b));
+    sortedCategories.forEach(name => {
         filterContainer.innerHTML += `
-            <button class="filter-btn" data-filter="${name}">${name} (${count})</button>
+            <button class="filter-btn" data-filter="${name}">${name} (${counts[name]})</button>
         `;
     });
 
     // Bind click events
     document.querySelectorAll('.filter-btn').forEach(btn => {
         btn.addEventListener('click', () => {
-            document.querySelectorAll('.filter-btn').forEach(b => b.classList.remove('active'));
-            btn.classList.add('active');
-            currentFilter = btn.getAttribute('data-filter');
-            localStorage.setItem('catalog_currentFilter', currentFilter);
+            const filterVal = btn.getAttribute('data-filter');
+            if (filterVal === 'all') {
+                currentFilters.clear();
+                document.querySelectorAll('.filter-btn').forEach(b => b.classList.remove('active'));
+                btn.classList.add('active');
+            } else {
+                document.querySelector('.filter-btn[data-filter="all"]').classList.remove('active');
+                if (currentFilters.has(filterVal)) {
+                    currentFilters.delete(filterVal);
+                    btn.classList.remove('active');
+                } else {
+                    currentFilters.add(filterVal);
+                    btn.classList.add('active');
+                }
+                if (currentFilters.size === 0) {
+                    document.querySelector('.filter-btn[data-filter="all"]').classList.add('active');
+                }
+            }
+            localStorage.setItem('catalog_currentFilters', JSON.stringify([...currentFilters]));
             filterSkills();
         });
     });
@@ -201,15 +462,23 @@ function renderSkills() {
     skills.forEach(s => {
         const card = document.createElement('div');
         card.id = `skill-card-${s.name.replace(/[^a-zA-Z0-9_-]/g, '_')}`;
-        card.setAttribute('data-category', s.group);
+        card.setAttribute('data-groups', JSON.stringify(s.groups || []));
         card.setAttribute('data-name', s.name.toLowerCase());
         card.setAttribute('data-desc', s.description.toLowerCase());
         card.setAttribute('data-name-original', s.name);
         card.setAttribute('data-version', s.version);
         card.setAttribute('data-repo', s.repo_name || 'community');
+        card.setAttribute('data-security', s.security_status || 'clean');
         
-        const isInstalledGemini = installedGemini.has(s.name);
-        const isInstalledClaude = installedClaude.has(s.name);
+        skillVulnerabilities[s.name] = s.vulnerabilities || [];
+        
+        const isGlobalGemini = installedGemini.has(s.name);
+        const isProjGemini = installedGeminiProject.has(s.name);
+        const isInstalledGemini = isGlobalGemini || isProjGemini;
+
+        const isGlobalClaude = installedClaude.has(s.name);
+        const isProjClaude = installedClaudeProject.has(s.name);
+        const isInstalledClaude = isGlobalClaude || isProjClaude;
         
         const isInstalled = activeSystem === 'gemini' ? isInstalledGemini : isInstalledClaude;
         const meta = installedMeta[s.name] || {};
@@ -227,29 +496,48 @@ function renderSkills() {
             updateBadgeHtml = `<span class="update-badge" style="font-size: 0.7rem; color: #f59e0b; font-weight: 700; background: rgba(245, 158, 11, 0.1); padding: 2px 6px; border-radius: 4px; margin-left: 6px;" title="Zainstalowana wersja: v${meta.version}, dostępna: v${s.version}">Dostępna aktualizacja</span>`;
         }
 
+        let checkboxHtml = '';
+        if (isInstalled) {
+            checkboxHtml = `
+                <div class="skill-checkbox-wrapper" style="display: none; position: absolute; top: 22px; left: 24px; z-index: 10;">
+                    <input type="checkbox" class="skill-batch-checkbox" data-name="${s.name}" style="width: 18px; height: 18px; cursor: pointer;">
+                </div>
+            `;
+        }
+
         let buttonGroupHtml = '';
+        const escapedName = s.name.replace(/'/g, "\\'");
+        const escapedPath = s.path.replace(/'/g, "\\'");
+        const repoName = s.repo_name || 'agentic-awesome-skills';
+
         if (isInstalled) {
             if (hasUpdate) {
                 buttonGroupHtml = `
-                    <div class="button-group" style="display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; width: 100%;">
+                    <div class="button-group" style="display: grid; grid-template-columns: 1fr 1fr 1fr 1fr; gap: 6px; width: 100%;">
                         <a href="${s.abs_path}" class="explore-btn" target="_blank" title="Eksploruj katalog ze skillem">
                             Eksploruj
                         </a>
-                        <button class="action-btn uninstall-btn" onclick="handleSkillAction('${s.name.replace(/'/g, "\\'")}', '${s.path.replace(/'/g, "\\'")}', '${s.repo_name || 'agentic-awesome-skills'}', this, 'uninstall')" title="Odinstaluj skill">
+                        <button class="action-btn edit-btn" onclick="openSkillEditorModal('${escapedName}', '${escapedPath}', '${repoName}')" title="Edytuj instrukcję SKILL.md">
+                            Edytuj
+                        </button>
+                        <button class="action-btn uninstall-btn" onclick="handleSkillAction('${escapedName}', '${escapedPath}', '${repoName}', this, 'uninstall')" title="Odinstaluj skill">
                             Odinstaluj
                         </button>
-                        <button class="action-btn update-btn" onclick="handleSkillAction('${s.name.replace(/'/g, "\\'")}', '${s.path.replace(/'/g, "\\'")}', '${s.repo_name || 'agentic-awesome-skills'}', this, 'install')" title="Zaktualizuj skill do nowszej wersji">
+                        <button class="action-btn update-btn" onclick="handleSkillAction('${escapedName}', '${escapedPath}', '${repoName}', this, 'install')" title="Zaktualizuj skill do nowszej wersji">
                             Aktualizuj
                         </button>
                     </div>
                 `;
             } else {
                 buttonGroupHtml = `
-                    <div class="button-group" style="display: grid; grid-template-columns: 1fr 1.2fr; gap: 8px; width: 100%;">
+                    <div class="button-group" style="display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 6px; width: 100%;">
                         <a href="${s.abs_path}" class="explore-btn" target="_blank" title="Eksploruj katalog ze skillem">
                             Eksploruj
                         </a>
-                        <button class="action-btn uninstall-btn" onclick="handleSkillAction('${s.name.replace(/'/g, "\\'")}', '${s.path.replace(/'/g, "\\'")}', '${s.repo_name || 'agentic-awesome-skills'}', this, 'uninstall')" title="Odinstaluj skill">
+                        <button class="action-btn edit-btn" onclick="openSkillEditorModal('${escapedName}', '${escapedPath}', '${repoName}')" title="Edytuj instrukcję SKILL.md">
+                            Edytuj
+                        </button>
+                        <button class="action-btn uninstall-btn" onclick="handleSkillAction('${escapedName}', '${escapedPath}', '${repoName}', this, 'uninstall')" title="Odinstaluj skill">
                             Odinstaluj
                         </button>
                     </div>
@@ -257,32 +545,66 @@ function renderSkills() {
             }
         } else {
             buttonGroupHtml = `
-                <div class="button-group" style="display: grid; grid-template-columns: 1fr 1.2fr; gap: 8px; width: 100%;">
+                <div class="button-group" style="display: grid; grid-template-columns: 1fr 1fr 1.2fr; gap: 6px; width: 100%;">
                     <a href="${s.abs_path}" class="explore-btn" target="_blank" title="Eksploruj katalog ze skillem">
                         Eksploruj
                     </a>
-                    <button class="action-btn install-btn" onclick="handleSkillAction('${s.name.replace(/'/g, "\\'")}', '${s.path.replace(/'/g, "\\'")}', '${s.repo_name || 'agentic-awesome-skills'}', this, 'install')" title="Zainstaluj skill">
+                    <button class="action-btn edit-btn" onclick="openSkillEditorModal('${escapedName}', '${escapedPath}', '${repoName}')" title="Edytuj instrukcję SKILL.md">
+                        Edytuj
+                    </button>
+                    <button class="action-btn install-btn" onclick="handleSkillAction('${escapedName}', '${escapedPath}', '${repoName}', this, 'install')" title="Zainstaluj skill">
                         Instaluj
                     </button>
                 </div>
             `;
         }
 
+        let securityBadgeHtml = '';
+        if (s.security_status === 'vulnerable') {
+            const escapedName = s.name.replace(/'/g, "\\'");
+            securityBadgeHtml = `
+                <div class="security-badge vulnerable" onclick="showVulnerabilityDetails('${escapedName}')" title="Kliknij, aby zobaczyć wykryte podatności">
+                    ⚠️ Wykryto podatności (${s.vulnerabilities ? s.vulnerabilities.length : 0})
+                </div>
+            `;
+        } else {
+            securityBadgeHtml = `
+                <div class="security-badge clean">
+                    ✅ Bezpieczny
+                </div>
+            `;
+        }
+
         card.innerHTML = `
+            ${checkboxHtml}
             <div class="skill-header">
-                <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px;">
-                    <div class="skill-cat">${s.category || 'uncategorized'}</div>
-                    <div style="font-size: 0.75rem; color: var(--text-muted); font-weight: 600;">v${s.version}</div>
+                <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; gap: 8px;">
+                    <div class="skill-cat-container" style="display: flex; flex-wrap: wrap; gap: 4px;">
+                        ${(s.groups && s.groups.length > 0 ? s.groups : [s.category || 'uncategorized']).map(g => `<span class="skill-cat-pill">${g}</span>`).join('')}
+                    </div>
+                    <div style="font-size: 0.75rem; color: var(--text-muted); font-weight: 600; white-space: nowrap;">v${s.version}</div>
                 </div>
                 <div class="skill-name">${s.name} ${updateBadgeHtml}</div>
                 <div class="skill-desc" title="${s.description.replace(/"/g, '&quot;')}">${s.description}</div>
+                ${securityBadgeHtml}
             </div>
             <div class="card-footer" style="display: flex; flex-direction: column; gap: 10px; width: 100%;">
                 <div style="display: flex; justify-content: space-between; align-items: center; width: 100%;">
                     <span class="skill-source" style="font-size: 0.75rem;">${s.repo_name || 'community'}</span>
                     <div style="display: flex; gap: 10px;">
-                        <span style="font-size: 0.75rem; color: var(--text-secondary);">AGY ${isInstalledGemini ? '🟢' : '⚪'}</span>
-                        <span style="font-size: 0.75rem; color: var(--text-secondary);">Claude ${isInstalledClaude ? '🟢' : '⚪'}</span>
+                        ${projectPath ? `
+                            <div style="display: flex; flex-direction: column; gap: 4px; align-items: flex-end;">
+                                <span style="font-size: 0.72rem; color: var(--text-secondary);" title="Globalnie: ${isGlobalGemini ? 'Tak' : 'Nie'}, W projekcie: ${isProjGemini ? 'Tak' : 'Nie'}">
+                                    AGY: G${isGlobalGemini ? '🟢' : '⚪'} P${isProjGemini ? '🟢' : '⚪'}
+                                </span>
+                                <span style="font-size: 0.72rem; color: var(--text-secondary);" title="Globalnie: ${isGlobalClaude ? 'Tak' : 'Nie'}, W projekcie: ${isProjClaude ? 'Tak' : 'Nie'}">
+                                    Claude: G${isGlobalClaude ? '🟢' : '⚪'} P${isProjClaude ? '🟢' : '⚪'}
+                                </span>
+                            </div>
+                        ` : `
+                            <span style="font-size: 0.75rem; color: var(--text-secondary);">AGY ${isGlobalGemini ? '🟢' : '⚪'}</span>
+                            <span style="font-size: 0.75rem; color: var(--text-secondary);">Claude ${isGlobalClaude ? '🟢' : '⚪'}</span>
+                        `}
                     </div>
                 </div>
                 ${buttonGroupHtml}
@@ -290,7 +612,55 @@ function renderSkills() {
         `;
         skillsContainer.appendChild(card);
     });
+    updateStatusFilterCounts();
     filterSkills();
+}
+
+function updateStatusFilterCounts() {
+    let installedCount = 0;
+    let notInstalledCount = 0;
+    let toUpdateCount = 0;
+    let vulnerableCount = 0;
+    let cleanCount = 0;
+
+    const filteredRepoSkills = skills.filter(s => currentRepoFilter === 'all' || s.repo_name === currentRepoFilter);
+
+    filteredRepoSkills.forEach(s => {
+        const isGlobalGemini = installedGemini.has(s.name);
+        const isProjGemini = installedGeminiProject.has(s.name);
+        const isInstalledGemini = isGlobalGemini || isProjGemini;
+
+        const isGlobalClaude = installedClaude.has(s.name);
+        const isProjClaude = installedClaudeProject.has(s.name);
+        const isInstalledClaude = isGlobalClaude || isProjClaude;
+
+        const isInstalled = activeSystem === 'gemini' ? isInstalledGemini : isInstalledClaude;
+        const meta = installedMeta[s.name] || {};
+        const hasUpdate = meta.version && meta.version !== s.version;
+        const needsUpdate = isInstalled && hasUpdate;
+
+        if (isInstalled) installedCount++;
+        else notInstalledCount++;
+
+        if (needsUpdate) toUpdateCount++;
+
+        if (s.security_status === 'vulnerable') vulnerableCount++;
+        else if (s.security_status === 'clean') cleanCount++;
+    });
+
+    const btnAll = document.querySelector('#status-tabs-container .status-btn[data-status="all"]');
+    const btnInstalled = document.querySelector('#status-tabs-container .status-btn[data-status="installed"]');
+    const btnNotInstalled = document.querySelector('#status-tabs-container .status-btn[data-status="not-installed"]');
+    const btnToUpdate = document.querySelector('#status-tabs-container .status-btn[data-status="to-update"]');
+    const btnVulnerable = document.querySelector('#status-tabs-container .status-btn[data-status="vulnerable"]');
+    const btnClean = document.querySelector('#status-tabs-container .status-btn[data-status="clean"]');
+
+    if (btnAll) btnAll.innerHTML = `Wszystkie (${filteredRepoSkills.length})`;
+    if (btnInstalled) btnInstalled.innerHTML = `<span style="display: inline-block; width: 8px; height: 8px; background: #10b981; border-radius: 50%; margin-right: 6px;"></span>Zainstalowane (${installedCount})`;
+    if (btnNotInstalled) btnNotInstalled.innerHTML = `<span style="display: inline-block; width: 8px; height: 8px; background: #64748b; border-radius: 50%; margin-right: 6px;"></span>Niezainstalowane (${notInstalledCount})`;
+    if (btnToUpdate) btnToUpdate.innerHTML = `<span style="display: inline-block; width: 8px; height: 8px; background: #f59e0b; border-radius: 50%; margin-right: 6px;"></span>Do aktualizacji (${toUpdateCount})`;
+    if (btnVulnerable) btnVulnerable.innerHTML = `<span style="display: inline-block; width: 8px; height: 8px; background: #ef4444; border-radius: 50%; margin-right: 6px;"></span>Uwaga: podatność! (${vulnerableCount})`;
+    if (btnClean) btnClean.innerHTML = `<span style="display: inline-block; width: 8px; height: 8px; background: #10b981; border-radius: 50%; margin-right: 6px;"></span>Skille bez podatności (${cleanCount})`;
 }
 
 // Search & Filter execution
@@ -303,10 +673,12 @@ function filterSkills() {
     };
     
     skills.forEach(s => {
-        if (!categoryStats[s.group]) {
-            categoryStats[s.group] = { found: 0, total: 0 };
-        }
-        categoryStats[s.group].total++;
+        (s.groups || []).forEach(g => {
+            if (!categoryStats[g]) {
+                categoryStats[g] = { found: 0, total: 0 };
+            }
+            categoryStats[g].total++;
+        });
         categoryStats["all"].total++;
         
         const isInstalled = activeSystem === 'gemini' ? installedGemini.has(s.name) : installedClaude.has(s.name);
@@ -321,6 +693,10 @@ function filterSkills() {
             matchesStatus = !isInstalled;
         } else if (currentStatusFilter === 'to-update') {
             matchesStatus = needsUpdate;
+        } else if (currentStatusFilter === 'vulnerable') {
+            matchesStatus = s.security_status === 'vulnerable';
+        } else if (currentStatusFilter === 'clean') {
+            matchesStatus = s.security_status === 'clean';
         }
 
         const matchesRepo = (currentRepoFilter === 'all' || s.repo_name === currentRepoFilter);
@@ -329,19 +705,24 @@ function filterSkills() {
             s.description.toLowerCase().includes(searchQuery);
             
         if (matchesSearch && matchesStatus && matchesRepo) {
-            categoryStats[s.group].found++;
+            (s.groups || []).forEach(g => {
+                if (!categoryStats[g]) {
+                    categoryStats[g] = { found: 0, total: 0 };
+                }
+                categoryStats[g].found++;
+            });
             categoryStats["all"].found++;
         }
     });
 
     cards.forEach(card => {
-        const cat = card.getAttribute('data-category');
+        const groups = JSON.parse(card.getAttribute('data-groups') || '[]');
         const name = card.getAttribute('data-name');
         const desc = card.getAttribute('data-desc');
         const originalName = card.getAttribute('data-name-original');
         const repoAttr = card.getAttribute('data-repo');
 
-        const matchesFilter = (currentFilter === 'all' || cat === currentFilter);
+        const matchesFilter = currentFilters.size === 0 || groups.some(g => currentFilters.has(g));
         const matchesSearch = (
             name.includes(searchQuery) || 
             desc.includes(searchQuery)
@@ -360,6 +741,10 @@ function filterSkills() {
             matchesStatus = !isInstalled;
         } else if (currentStatusFilter === 'to-update') {
             matchesStatus = needsUpdate;
+        } else if (currentStatusFilter === 'vulnerable') {
+            matchesStatus = card.getAttribute('data-security') === 'vulnerable';
+        } else if (currentStatusFilter === 'clean') {
+            matchesStatus = card.getAttribute('data-security') === 'clean';
         }
 
         const matchesRepo = (currentRepoFilter === 'all' || repoAttr === currentRepoFilter);
@@ -384,6 +769,33 @@ function filterSkills() {
         }
     });
 
+    const batchBar = document.getElementById('batch-actions-bar');
+    const checkboxWrappers = document.querySelectorAll('.skill-checkbox-wrapper');
+    const categories = document.querySelectorAll('.skill-cat-container');
+    
+    if (currentStatusFilter === 'installed') {
+        if (batchBar) batchBar.style.display = 'flex';
+        checkboxWrappers.forEach(w => w.style.display = 'block');
+        categories.forEach(c => {
+            const card = c.closest('.skill-card');
+            if (card && card.querySelector('.skill-checkbox-wrapper')) {
+                c.style.marginLeft = '24px';
+            }
+        });
+    } else {
+        if (batchBar) batchBar.style.display = 'none';
+        checkboxWrappers.forEach(w => w.style.display = 'none');
+        categories.forEach(c => c.style.marginLeft = '0px');
+        
+        // Reset checkboxes when changing filter
+        document.querySelectorAll('.skill-batch-checkbox').forEach(cb => cb.checked = false);
+        const selectAll = document.getElementById('batch-select-all');
+        if (selectAll) selectAll.checked = false;
+        if (typeof updateBatchSelectionCount === 'function') {
+            updateBatchSelectionCount();
+        }
+    }
+
     if (visibleCount === 0 && skills.length > 0) {
         noResults.style.display = 'block';
     } else {
@@ -396,60 +808,93 @@ async function handleSkillAction(name, path, repo_name, btn, action) {
     btn.disabled = true;
     
     if (isUninstall) {
+        const isGlobal = (activeSystem === 'gemini' ? installedGemini : installedClaude).has(name);
+        const isProj = (activeSystem === 'gemini' ? installedGeminiProject : installedClaudeProject).has(name);
+        
+        let targetProjPath = null;
+        if (isGlobal && isProj && projectPath) {
+            const choice = await showCustomConfirm(
+                "Lokalizacja deinstalacji",
+                `Umiejętność '${name}' jest zainstalowana zarówno w projekcie jak i globalnie. Skąd chcesz ją usunąć?`,
+                "Z projektu",
+                "Globalnie"
+            );
+            if (choice) {
+                targetProjPath = projectPath;
+            }
+        } else if (isProj && projectPath) {
+            targetProjPath = projectPath;
+        }
+
+        const locationLabel = targetProjPath ? "z projektu" : "globalnie";
+        const confirmMsg = `Czy na pewno chcesz odinstalować umiejętność '${name}' ${locationLabel} z systemu ${activeSystem === 'gemini' ? 'Gemini (agy)' : 'Claude (Claude Code)'}?`;
+        if (!await showCustomConfirm('Potwierdź deinstalację', confirmMsg)) {
+            btn.disabled = false;
+            return;
+        }
+        
         btn.textContent = 'Odinstalowywanie...';
         try {
-            const res = await fetch(`/api/uninstall?name=${encodeURIComponent(name)}&targets=${activeSystem}`, { method: 'POST' });
+            let url = `/api/uninstall?name=${encodeURIComponent(name)}&targets=${activeSystem}`;
+            if (targetProjPath) {
+                url += `&project_path=${encodeURIComponent(targetProjPath)}`;
+            }
+            const res = await fetch(url, { method: 'POST' });
             const data = await res.json();
             
             if (data.status === 'success') {
-                if (activeSystem === 'gemini') installedGemini.delete(name);
-                else installedClaude.delete(name);
-                
                 btn.className = 'action-btn success';
                 btn.textContent = 'Usunięto!';
                 
-                setTimeout(() => {
-                    renderSkills();
-                }, 1200);
+                await showCustomAlert('Sukces', `Pomyślnie odinstalowano umiejętność '${name}'.`, 'success');
+                init();
             } else {
                 throw new Error(data.detail || "Nieznany błąd");
             }
         } catch (err) {
             btn.className = 'action-btn error';
             btn.textContent = 'Błąd!';
-            alert('Błąd odinstalowywania: ' + err.message);
+            await showCustomAlert('Błąd deinstalacji', err.message, 'error');
             setTimeout(() => {
                 renderSkills();
             }, 3000);
         }
     } else {
+        let targetProjPath = null;
+        if (projectPath) {
+            const choice = await showCustomConfirm(
+                "Wybór lokalizacji instalacji",
+                `Gdzie chcesz zainstalować umiejętność '${name}'?\n\n- W projekcie: ${projectPath.split(/[\\/]/).pop()}\n- Globalnie: domyślny folder systemu`,
+                "W projekcie",
+                "Globalnie"
+            );
+            if (choice) {
+                targetProjPath = projectPath;
+            }
+        }
+
         btn.textContent = btn.classList.contains('update-btn') ? 'Aktualizowanie...' : 'Instalowanie...';
         try {
-            const res = await fetch(`/api/install?name=${encodeURIComponent(name)}&path=${encodeURIComponent(path)}&repo_name=${encodeURIComponent(repo_name)}&targets=${activeSystem}`, { method: 'POST' });
+            let url = `/api/install?name=${encodeURIComponent(name)}&path=${encodeURIComponent(path)}&repo_name=${encodeURIComponent(repo_name)}&targets=${activeSystem}`;
+            if (targetProjPath) {
+                url += `&project_path=${encodeURIComponent(targetProjPath)}`;
+            }
+            const res = await fetch(url, { method: 'POST' });
             const data = await res.json();
             
             if (data.status === 'success') {
-                if (activeSystem === 'gemini') installedGemini.add(name);
-                else installedClaude.add(name);
-                
-                try {
-                    const metaRes = await fetch("/api/installed-meta");
-                    installedMeta = await metaRes.json();
-                } catch(e) {}
-                
                 btn.className = 'action-btn success';
                 btn.textContent = btn.classList.contains('update-btn') ? 'Zaktualizowano!' : 'Zainstalowano!';
                 
-                setTimeout(() => {
-                    renderSkills();
-                }, 1200);
+                await showCustomAlert('Sukces', `Pomyślnie zainstalowano umiejętność '${name}' ${targetProjPath ? 'w projekcie' : 'globalnie'}.`, 'success');
+                init();
             } else {
                 throw new Error(data.detail || "Nieznany błąd");
             }
         } catch (err) {
             btn.className = 'action-btn error';
             btn.textContent = 'Błąd!';
-            alert('Błąd instalacji: ' + err.message);
+            await showCustomAlert('Błąd instalacji', err.message, 'error');
             setTimeout(() => {
                 renderSkills();
             }, 3000);
@@ -482,7 +927,7 @@ clearBtn.addEventListener('click', () => {
     searchInput.focus();
 });
 
-const statusBtns = document.querySelectorAll('.status-btn');
+const statusBtns = document.querySelectorAll('#status-tabs-container .status-btn');
 statusBtns.forEach(btn => {
     btn.addEventListener('click', () => {
         statusBtns.forEach(b => b.classList.remove('active'));
@@ -513,35 +958,103 @@ function selectSystem(sys) {
 function toggleRepoModal() {
     const modal = document.getElementById('repo-modal');
     modal.classList.toggle('active');
+    updateBodyScrollLock();
     if (modal.classList.contains('active')) {
         loadRepositories();
     }
 }
 
+let scanPollInterval = null;
+
+function startScanPolling() {
+    if (scanPollInterval) return;
+    
+    scanPollInterval = setInterval(async () => {
+        try {
+            const res = await fetch('/api/repositories');
+            if (!res.ok) return;
+            const repos = await res.json();
+            
+            const isScanning = repos.some(r => r.snyk_status === 'scanning');
+            
+            const listEl = document.getElementById('repo-list');
+            if (listEl && listEl.children.length > 0) {
+                renderRepositoriesList(repos);
+            }
+            
+            if (!isScanning) {
+                clearInterval(scanPollInterval);
+                scanPollInterval = null;
+                
+                const skillsRes = await fetch('/api/skills');
+                if (skillsRes.ok) {
+                    skills = await skillsRes.json();
+                    renderSkills();
+                    updateStatusFilterCounts();
+                    filterSkills();
+                }
+            }
+        } catch (e) {
+            console.error("Błąd podczas odpytywania statusu skanowania:", e);
+        }
+    }, 2000);
+}
+
+function renderRepositoriesList(repos) {
+    const list = document.getElementById('repo-list');
+    if (!list || !Array.isArray(repos)) return;
+    list.innerHTML = '';
+    repos.forEach(r => {
+        const removeBtn = `<button onclick="removeRepository('${r.name}')" style="background: rgba(239, 68, 68, 0.15); border: 1px solid rgba(239, 68, 68, 0.3); color: #ef4444; padding: 4px 10px; border-radius: 8px; font-size: 0.75rem; cursor: pointer;">Usuń</button>`;
+        const updateBtn = `<button onclick="updateRepository('${r.name}', this)" style="background: rgba(16, 185, 129, 0.15); border: 1px solid rgba(16, 185, 129, 0.3); color: #10b981; padding: 4px 10px; border-radius: 8px; font-size: 0.75rem; cursor: pointer; margin-right: 6px;">Aktualizuj</button>`;
+        
+        let snykStatusHtml = '';
+        if (r.snyk_status === 'scanning') {
+            snykStatusHtml = `<span style="font-size: 0.7rem; color: #f59e0b; font-weight: 600; display: inline-flex; align-items: center; gap: 4px;"><span style="display: inline-block; width: 6px; height: 6px; background: #f59e0b; border-radius: 50%;"></span> Skanowanie Snyk...</span>`;
+        } else if (r.snyk_status === 'vulnerable') {
+            const scanTime = r.snyk_scan_time ? ` (${r.snyk_scan_time})` : '';
+            const vulnSkills = r.snyk_vulnerable_skills || 0;
+            const totalFindings = r.snyk_vulnerabilities || 0;
+            snykStatusHtml = `<span style="font-size: 0.7rem; color: #ef4444; font-weight: 600;" title="Wykryte luki bezpieczeństwa w repozytorium">⚠️ Podatności: ${vulnSkills} skilli (${totalFindings} wykryć)${scanTime}</span>`;
+        } else if (r.snyk_status === 'clean') {
+            const scanTime = r.snyk_scan_time ? ` (${r.snyk_scan_time})` : '';
+            snykStatusHtml = `<span style="font-size: 0.7rem; color: #10b981; font-weight: 600;">✅ Przeskanowano: Bezpieczne${scanTime}</span>`;
+        } else {
+            snykStatusHtml = `<span style="font-size: 0.7rem; color: var(--text-muted);">Status: Nieznany</span>`;
+        }
+
+        list.innerHTML += `
+            <div class="repo-item" style="display: flex; justify-content: space-between; align-items: center; padding: 6px 12px; margin-bottom: 4px; border: 1px solid var(--border-color); border-radius: 8px;" title="Ścieżka lokalna: ${r.path}">
+                <div class="repo-info" style="display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; margin-right: 12px;">
+                    <div style="display: flex; align-items: center; gap: 8px;">
+                        <h4 style="margin: 0; font-size: 0.85rem; color: #fff; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">${r.name}</h4>
+                        <span onclick="renameRepositoryPrompt('${r.name.replace(/'/g, "\\'")}')" style="cursor: pointer; font-size: 0.75rem; color: var(--text-muted); opacity: 0.6; transition: opacity 0.2s;" onmouseover="this.style.opacity=1" onmouseout="this.style.opacity=0.6" title="Zmień przyjazną nazwę">✏️</span>
+                    </div>
+                    <div style="display: flex; gap: 10px; align-items: center; flex-wrap: wrap;">
+                        <p style="font-family: var(--font-mono); font-size: 0.65rem; color: var(--text-secondary); margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 200px;">${r.url}</p>
+                        ${snykStatusHtml}
+                    </div>
+                </div>
+                <div style="display: flex; align-items: center; flex-shrink: 0;">
+                    ${updateBtn}
+                    ${removeBtn}
+                </div>
+            </div>
+        `;
+    });
+}
+
 async function loadRepositories() {
     const list = document.getElementById('repo-list');
+    if (!list) return;
     list.innerHTML = '<div style="color: var(--text-muted); font-size: 0.9rem; padding: 10px;">Ładowanie listy repozytoriów...</div>';
     try {
         const res = await fetch('/api/repositories');
         const repos = await res.json();
-        list.innerHTML = '';
-        repos.forEach(r => {
-            const isDefault = r.is_default ? ' (domyślne)' : '';
-            const removeBtn = `<button onclick="removeRepository('${r.name}')" style="background: rgba(239, 68, 68, 0.15); border: 1px solid rgba(239, 68, 68, 0.3); color: #ef4444; padding: 4px 10px; border-radius: 8px; font-size: 0.75rem; cursor: pointer;">Usuń</button>`;
-            const updateBtn = `<button onclick="updateRepository('${r.name}', this)" style="background: rgba(16, 185, 129, 0.15); border: 1px solid rgba(16, 185, 129, 0.3); color: #10b981; padding: 4px 10px; border-radius: 8px; font-size: 0.75rem; cursor: pointer; margin-right: 6px;">Aktualizuj</button>`;
-            list.innerHTML += `
-                <div class="repo-item" style="display: flex; justify-content: space-between; align-items: center; padding: 6px 12px; margin-bottom: 4px; border: 1px solid var(--border-color); border-radius: 8px;" title="Ścieżka lokalna: ${r.path}">
-                    <div class="repo-info" style="display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; margin-right: 12px;">
-                        <h4 style="margin: 0; font-size: 0.85rem; color: #fff; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">${r.name}${isDefault}</h4>
-                        <p style="font-family: var(--font-mono); font-size: 0.65rem; color: var(--text-secondary); margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 320px;">${r.url}</p>
-                    </div>
-                    <div style="display: flex; align-items: center; flex-shrink: 0;">
-                        ${updateBtn}
-                        ${removeBtn}
-                    </div>
-                </div>
-            `;
-        });
+        renderRepositoriesList(repos);
+        if (Array.isArray(repos) && repos.some(r => r.snyk_status === 'scanning')) {
+            startScanPolling();
+        }
     } catch (err) {
         list.innerHTML = `<div style="color: #ef4444; font-size: 0.9rem; padding: 10px;">Błąd ładowania: ${err.message}</div>`;
     }
@@ -563,8 +1076,9 @@ async function updateRepository(name, btn) {
                 btn.style.background = '';
             }, 2000);
             init();
+            startScanPolling();
         } else {
-            alert("Błąd aktualizacji repozytorium: " + data.detail);
+            await showCustomAlert("Błąd aktualizacji", "Błąd aktualizacji repozytorium: " + data.detail, "error");
             btn.innerHTML = 'Błąd!';
             setTimeout(() => {
                 btn.innerHTML = originalText;
@@ -572,7 +1086,7 @@ async function updateRepository(name, btn) {
             }, 2000);
         }
     } catch (err) {
-        alert("Błąd: " + err.message);
+        await showCustomAlert("Błąd", "Błąd: " + err.message, "error");
         btn.innerHTML = 'Błąd!';
         setTimeout(() => {
             btn.innerHTML = originalText;
@@ -582,18 +1096,37 @@ async function updateRepository(name, btn) {
 }
 
 async function removeRepository(name) {
-    if (!confirm(`Czy na pewno chcesz usunąć repozytorium '${name}'?`)) return;
+    if (!await showCustomConfirm("Potwierdź usunięcie", `Czy na pewno chcesz usunąć repozytorium '${name}'?`)) return;
     try {
         const res = await fetch(`/api/repositories/remove?name=${encodeURIComponent(name)}`, { method: 'POST' });
         const data = await res.json();
         if (data.status === 'success') {
+            await showCustomAlert("Sukces", `Pomyślnie usunięto repozytorium '${name}'.`, "success");
             loadRepositories();
             init();
         } else {
-            alert("Błąd: " + data.detail);
+            await showCustomAlert("Błąd", "Błąd: " + data.detail, "error");
         }
     } catch (err) {
-        alert("Błąd podczas usuwania: " + err.message);
+        await showCustomAlert("Błąd", "Błąd podczas usuwania: " + err.message, "error");
+    }
+}
+
+async function renameRepositoryPrompt(oldName) {
+    const newName = await showCustomPrompt("Zmień przyjazną nazwę", `Podaj nową nazwę dla repozytorium '${oldName}':`, oldName);
+    if (!newName || newName === oldName) return;
+    
+    try {
+        const res = await fetch(`/api/repositories/rename?old_name=${encodeURIComponent(oldName)}&new_name=${encodeURIComponent(newName)}`, { method: 'POST' });
+        const data = await res.json();
+        if (res.ok) {
+            loadRepositories();
+            init();
+        } else {
+            await showCustomAlert("Błąd", "Błąd zmiany nazwy: " + data.detail, "error");
+        }
+    } catch (err) {
+        await showCustomAlert("Błąd", "Błąd: " + err.message, "error");
     }
 }
 
@@ -613,18 +1146,344 @@ document.getElementById('add-repo-form').addEventListener('submit', async (e) =>
         if (res.ok) {
             urlInput.value = '';
             nameInput.value = '';
+            await showCustomAlert("Sukces", `Pomyślnie sklonowano i dodano repozytorium. Skanowanie bezpieczeństwa Snyk zostało uruchomione w tle.`, "success");
             loadRepositories();
             init();
+            startScanPolling();
         } else {
-            alert("Błąd dodawania repozytorium: " + data.detail);
+            await showCustomAlert("Błąd", "Błąd dodawania repozytorium: " + data.detail, "error");
         }
     } catch (err) {
-        alert("Błąd: " + err.message);
+        await showCustomAlert("Błąd", "Błąd: " + err.message, "error");
     } finally {
         btn.innerHTML = originalText;
         btn.disabled = false;
     }
 });
+
+async function updateAllRepositories(btn) {
+    const originalText = btn.innerHTML;
+    btn.disabled = true;
+    btn.innerHTML = '🔄 Pobieranie listy...';
+
+    try {
+        const reposRes = await fetch('/api/repositories');
+        const repos = await reposRes.json();
+
+        if (!Array.isArray(repos) || repos.length === 0) {
+            btn.innerHTML = 'Brak repozytoriów!';
+            setTimeout(() => {
+                btn.innerHTML = originalText;
+                btn.disabled = false;
+            }, 2000);
+            return;
+        }
+
+        let updatedCount = 0;
+        for (let i = 0; i < repos.length; i++) {
+            const r = repos[i];
+            btn.innerHTML = `🔄 Aktualizowanie (${i + 1}/${repos.length})...`;
+            try {
+                const res = await fetch(`/api/repositories/update?name=${encodeURIComponent(r.name)}`, { method: 'POST' });
+                if (res.ok) {
+                    updatedCount++;
+                }
+            } catch (e) {
+                console.error(`Failed to update repo ${r.name}:`, e);
+            }
+        }
+
+        btn.innerHTML = `✅ Zaktualizowano (${updatedCount}/${repos.length})!`;
+        btn.style.background = 'rgba(16, 185, 129, 0.3)';
+        
+        loadRepositories();
+        init();
+        startScanPolling();
+
+        setTimeout(() => {
+            btn.innerHTML = originalText;
+            btn.disabled = false;
+            btn.style.background = '';
+        }, 2500);
+    } catch (err) {
+        btn.innerHTML = 'Błąd!';
+        await showCustomAlert("Błąd", "Błąd podczas aktualizowania repozytoriów: " + err.message, "error");
+        setTimeout(() => {
+            btn.innerHTML = originalText;
+            btn.disabled = false;
+        }, 2000);
+    }
+}
+
+// Batch Actions Selection & Execution
+function updateBatchSelectionCount() {
+    const checked = document.querySelectorAll('.skill-batch-checkbox:checked');
+    const countSpan = document.getElementById('batch-selection-count');
+    const uninstallBtn = document.getElementById('batch-uninstall-btn');
+    
+    if (countSpan) {
+        countSpan.textContent = `Wybrano: ${checked.length}`;
+    }
+    
+    if (uninstallBtn) {
+        if (checked.length > 0) {
+            uninstallBtn.disabled = false;
+            uninstallBtn.style.cursor = 'pointer';
+            uninstallBtn.style.opacity = '1';
+        } else {
+            uninstallBtn.disabled = true;
+            uninstallBtn.style.cursor = 'not-allowed';
+            uninstallBtn.style.opacity = '0.6';
+        }
+    }
+}
+
+document.getElementById('batch-select-all').addEventListener('change', (e) => {
+    const isChecked = e.target.checked;
+    document.querySelectorAll('.skill-card').forEach(card => {
+        if (card.style.display !== 'none') {
+            const cb = card.querySelector('.skill-batch-checkbox');
+            if (cb) {
+                cb.checked = isChecked;
+            }
+        }
+    });
+    updateBatchSelectionCount();
+});
+
+document.getElementById('skills-container').addEventListener('change', (e) => {
+    if (e.target.classList.contains('skill-batch-checkbox')) {
+        updateBatchSelectionCount();
+        
+        // Update select all checkbox state
+        const allVisible = [];
+        const allVisibleChecked = [];
+        document.querySelectorAll('.skill-card').forEach(card => {
+            if (card.style.display !== 'none') {
+                const cb = card.querySelector('.skill-batch-checkbox');
+                if (cb) {
+                    allVisible.push(cb);
+                    if (cb.checked) {
+                        allVisibleChecked.push(cb);
+                    }
+                }
+            }
+        });
+        
+        const selectAll = document.getElementById('batch-select-all');
+        if (selectAll) {
+            selectAll.checked = allVisible.length > 0 && allVisible.length === allVisibleChecked.length;
+        }
+    }
+});
+
+async function handleBatchUninstall() {
+    const checked = document.querySelectorAll('.skill-batch-checkbox:checked');
+    if (checked.length === 0) return;
+    
+    const names = Array.from(checked).map(cb => cb.getAttribute('data-name'));
+    const confirmMsg = `Czy na pewno chcesz odinstalować te umiejętności (${names.length}) z systemu ${activeSystem === 'gemini' ? 'Gemini (agy)' : 'Claude (Claude Code)'}?`;
+    if (!await showCustomConfirm("Potwierdź deinstalację grupową", confirmMsg)) return;
+    
+    const uninstallBtn = document.getElementById('batch-uninstall-btn');
+    const originalText = uninstallBtn.textContent;
+    uninstallBtn.disabled = true;
+    uninstallBtn.textContent = 'Odinstalowywanie...';
+    
+    let successCount = 0;
+    
+    try {
+        for (const name of names) {
+            // Find card button to update card text locally
+            const cardId = `skill-card-${name.replace(/[^a-zA-Z0-9_-]/g, '_')}`;
+            const card = document.getElementById(cardId);
+            if (card) {
+                const cardBtn = card.querySelector('.uninstall-btn');
+                if (cardBtn) {
+                    cardBtn.disabled = true;
+                    cardBtn.textContent = 'Usuwanie...';
+                }
+            }
+            
+            const res = await fetch(`/api/uninstall?name=${encodeURIComponent(name)}&targets=${activeSystem}`, { method: 'POST' });
+            const data = await res.json();
+            if (data.status === 'success') {
+                if (activeSystem === 'gemini') installedGemini.delete(name);
+                else installedClaude.delete(name);
+                successCount++;
+            }
+        }
+        
+        await showCustomAlert("Sukces", `Pomyślnie odinstalowano ${successCount} z ${names.length} wybranych umiejętności.`, "success");
+    } catch (error) {
+        console.error("Batch uninstall error:", error);
+        await showCustomAlert("Błąd", "Wystąpił błąd podczas odinstalowywania wybranych umiejętności.", "error");
+    } finally {
+        uninstallBtn.textContent = originalText;
+        uninstallBtn.disabled = false;
+        
+        // Reset select all checkbox
+        const selectAll = document.getElementById('batch-select-all');
+        if (selectAll) selectAll.checked = false;
+        
+        // Rerender skills list
+        renderSkills();
+    }
+}
+
+// Listener for project path input
+const projectInputEl = document.getElementById('project-path-input');
+if (projectInputEl) {
+    projectInputEl.addEventListener('change', async (e) => {
+        const val = e.target.value.trim();
+        if (!val) {
+            projectPath = '';
+            localStorage.removeItem('catalog_projectPath');
+            init();
+            return;
+        }
+        try {
+            const res = await fetch(`/api/validate_project_path?path=${encodeURIComponent(val)}`);
+            const data = await res.json();
+            if (data.valid) {
+                projectPath = data.path;
+                localStorage.setItem('catalog_projectPath', projectPath);
+                await showCustomAlert("Aktywny projekt", `Pomyślnie wybrano projekt: ${projectPath}`, "success");
+            } else {
+                projectPath = '';
+                localStorage.removeItem('catalog_projectPath');
+                await showCustomAlert("Błąd projektu", `Wskazany folder jest niepoprawny: ${data.reason}`, "error");
+            }
+        } catch (err) {
+            projectPath = '';
+            localStorage.removeItem('catalog_projectPath');
+            await showCustomAlert("Błąd projektu", `Wystąpił błąd: ${err.message}`, "error");
+        }
+        init();
+    });
+}
+
+// --- SKILL EDITOR MODAL LOGIC ---
+let currentEditingSkillData = null;
+
+async function openSkillEditorModal(skillName, skillPath = '', repoName = '') {
+    currentEditingSkillData = { name: skillName, path: skillPath, repoName: repoName };
+    const modal = document.getElementById('skill-editor-modal');
+    const titleEl = document.getElementById('editor-skill-name');
+    const pathEl = document.getElementById('editor-file-path');
+    const textarea = document.getElementById('skill-editor-textarea');
+    const charCount = document.getElementById('editor-char-count');
+    const saveBtn = document.getElementById('save-skill-btn');
+    
+    titleEl.textContent = skillName;
+    pathEl.textContent = 'Ładowanie ścieżki pliku...';
+    textarea.value = 'Ładowanie zawartości SKILL.md...';
+    textarea.disabled = true;
+    saveBtn.disabled = true;
+    charCount.textContent = '0 znaków';
+    
+    modal.classList.add('active');
+    document.body.classList.add('modal-open');
+    
+    try {
+        let url = `/api/skills/content?name=${encodeURIComponent(skillName)}`;
+        if (skillPath) url += `&path=${encodeURIComponent(skillPath)}`;
+        if (repoName) url += `&repo_name=${encodeURIComponent(repoName)}`;
+        if (projectPath) url += `&project_path=${encodeURIComponent(projectPath)}`;
+        
+        const res = await fetch(url);
+        const data = await res.json();
+        
+        if (res.ok) {
+            textarea.value = data.content || '';
+            pathEl.textContent = `Ścieżka: ${data.path || 'SKILL.md'}`;
+            charCount.textContent = `${textarea.value.length} znaków`;
+            textarea.disabled = false;
+            saveBtn.disabled = false;
+            textarea.focus();
+        } else {
+            await showCustomAlert("Błąd", "Nie udało się pobrać treści skilla: " + data.detail, "error");
+            closeSkillEditorModal();
+        }
+    } catch (e) {
+        await showCustomAlert("Błąd", "Błąd połączenia: " + e.message, "error");
+        closeSkillEditorModal();
+    }
+}
+
+function closeSkillEditorModal() {
+    const modal = document.getElementById('skill-editor-modal');
+    modal.classList.remove('active');
+    document.body.classList.remove('modal-open');
+    currentEditingSkillData = null;
+}
+
+async function saveSkillContent() {
+    if (!currentEditingSkillData) return;
+    const textarea = document.getElementById('skill-editor-textarea');
+    const saveBtn = document.getElementById('save-skill-btn');
+    const originalText = saveBtn.innerHTML;
+    
+    saveBtn.innerHTML = '💾 Zapisywanie...';
+    saveBtn.disabled = true;
+    textarea.disabled = true;
+    
+    try {
+        const payload = {
+            name: currentEditingSkillData.name,
+            path: currentEditingSkillData.path || null,
+            repo_name: currentEditingSkillData.repoName || null,
+            content: textarea.value,
+            project_path: projectPath || null
+        };
+        const res = await fetch('/api/skills/content', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload)
+        });
+        const data = await res.json();
+        
+        if (res.ok) {
+            saveBtn.innerHTML = '✅ Zapisano!';
+            saveBtn.style.background = '#10b981';
+            setTimeout(() => {
+                saveBtn.innerHTML = originalText;
+                saveBtn.style.background = '';
+                saveBtn.disabled = false;
+                textarea.disabled = false;
+            }, 1500);
+            await showCustomAlert("Zapisano", `Pomyślnie zapisano zmiany w pliku SKILL.md dla '${currentEditingSkillData.name}'.`, "success");
+        } else {
+            await showCustomAlert("Błąd zapisu", "Nie udało się zapisać pliku: " + data.detail, "error");
+            saveBtn.innerHTML = originalText;
+            saveBtn.disabled = false;
+            textarea.disabled = false;
+        }
+    } catch (e) {
+        await showCustomAlert("Błąd", "Błąd połączenia podczas zapisu: " + e.message, "error");
+        saveBtn.innerHTML = originalText;
+        saveBtn.disabled = false;
+        textarea.disabled = false;
+    }
+}
+
+// Live character counter & Ctrl+S shortcut inside textarea
+const editorTextarea = document.getElementById('skill-editor-textarea');
+if (editorTextarea) {
+    editorTextarea.addEventListener('input', () => {
+        const charCount = document.getElementById('editor-char-count');
+        if (charCount) {
+            charCount.textContent = `${editorTextarea.value.length} znaków`;
+        }
+    });
+    
+    editorTextarea.addEventListener('keydown', (e) => {
+        if ((e.ctrlKey || e.metaKey) && e.key === 's') {
+            e.preventDefault();
+            saveSkillContent();
+        }
+    });
+}
 
 // Start
 init();

@@ -1,17 +1,291 @@
 import os
 import json
 import subprocess
-from backend.config import BASE_DIR, REPO_PATH, REPOS_CONFIG_PATH, safe_remove
+import datetime
+import threading
+import urllib.request
+import zipfile
+import io
+import shutil
+from backend.config import BASE_DIR, REPO_PATH, REPOS_CONFIG_PATH, REPOS_DIR, VERSIONS_CACHE_PATH, safe_remove
+
+def is_git_available():
+    try:
+        res = subprocess.run(["git", "--version"], capture_output=True, text=True)
+        return res.returncode == 0
+    except Exception:
+        return False
+
+def parse_github_repo_info(url):
+    if not url:
+        return None, None
+    clean_url = url.strip().rstrip("/").replace(".git", "")
+    parts = clean_url.split("/")
+    if len(parts) >= 2 and "github.com" in clean_url:
+        return parts[-2], parts[-1]
+    return None, None
+
+def get_remote_github_commit_sha(owner, repo):
+    for branch in ["main", "master", "HEAD"]:
+        api_url = f"https://api.github.com/repos/{owner}/{repo}/commits/{branch}"
+        req = urllib.request.Request(api_url, headers={"User-Agent": "AntigravitySkillsManager"})
+        try:
+            with urllib.request.urlopen(req, timeout=10) as resp:
+                if resp.status == 200:
+                    data = json.loads(resp.read().decode("utf-8"))
+                    sha = data.get("sha")
+                    if sha:
+                        return sha, branch
+        except Exception:
+            continue
+    return None, None
+
+def download_and_extract_github_zip(owner, repo, repo_path, branch="main"):
+    zip_url = f"https://github.com/{owner}/{repo}/archive/refs/heads/{branch}.zip"
+    req = urllib.request.Request(zip_url, headers={"User-Agent": "AntigravitySkillsManager"})
+    
+    zip_bytes = None
+    try:
+        with urllib.request.urlopen(req, timeout=60) as resp:
+            zip_bytes = resp.read()
+    except Exception:
+        zip_url = f"https://github.com/{owner}/{repo}/archive/HEAD.zip"
+        req = urllib.request.Request(zip_url, headers={"User-Agent": "AntigravitySkillsManager"})
+        with urllib.request.urlopen(req, timeout=60) as resp:
+            zip_bytes = resp.read()
+
+    if not zip_bytes:
+        raise RuntimeError(f"Błąd pobierania archiwum ZIP dla repozytorium {owner}/{repo}.")
+
+    os.makedirs(repo_path, exist_ok=True)
+
+    with zipfile.ZipFile(io.BytesIO(zip_bytes)) as zf:
+        namelist = zf.namelist()
+        if not namelist:
+            raise RuntimeError("Pobrane archiwum ZIP jest puste.")
+            
+        root_dir = namelist[0].split("/")[0] + "/"
+
+        for member in zf.infolist():
+            if not member.filename.startswith(root_dir):
+                continue
+            rel_path = member.filename[len(root_dir):]
+            if not rel_path:
+                continue
+                
+            target_path = os.path.join(repo_path, rel_path)
+            if member.is_dir():
+                os.makedirs(target_path, exist_ok=True)
+            else:
+                os.makedirs(os.path.dirname(target_path), exist_ok=True)
+                with zf.open(member) as source, open(target_path, "wb") as target:
+                    shutil.copyfileobj(source, target)
+
+def check_skill_vulnerabilities(skill_dir):
+    """
+    Performs local static code analysis on the skill to identify security vulnerabilities.
+    Returns a list of findings.
+    """
+    findings = []
+    skill_md = os.path.join(skill_dir, "SKILL.md")
+    if not os.path.exists(skill_md):
+        for f in os.listdir(skill_dir):
+            if f.lower() == "skill.md":
+                skill_md = os.path.join(skill_dir, f)
+                break
+                
+    if not os.path.exists(skill_md):
+        return findings
+
+    try:
+        with open(skill_md, "r", encoding="utf-8") as f:
+            content = f.read()
+            
+        lines = content.split("\n")
+        
+        # 1. Search for dangerous system commands
+        for idx, line in enumerate(lines, start=1):
+            line_str = line.strip()
+            if "rm -rf" in line_str and not "ErrorAction" in line_str:
+                findings.append({
+                    "severity": "medium",
+                    "issue_code": "SEC-W001",
+                    "title": "Niebezpieczna komenda systemowa",
+                    "description": "Wykryto użycie komendy 'rm -rf' bez odpowiednich zabezpieczeń dla środowiska Windows. Może to spowodować utratę danych.",
+                    "file": "SKILL.md",
+                    "line": idx
+                })
+            if "chmod 777" in line_str or "chmod +x" in line_str:
+                findings.append({
+                    "severity": "low",
+                    "issue_code": "SEC-W002",
+                    "title": "Niepotrzebne uprawnienia zapisu/wykonania",
+                    "description": "Użycie chmod 777 nadaje pełne prawa wszystkim użytkownikom. Może to stanowić lukę bezpieczeństwa.",
+                    "file": "SKILL.md",
+                    "line": idx
+                })
+            if "curl " in line_str and "|" in line_str and ("sh" in line_str or "bash" in line_str):
+                findings.append({
+                    "severity": "high",
+                    "issue_code": "SEC-W003",
+                    "title": "Pobieranie i wykonywanie niezweryfikowanego skryptu (curl | sh)",
+                    "description": "Pobieranie skryptów bezpośrednio z internetu i przekazywanie ich do powłoki systemowej (curl | sh) jest wysoce niebezpieczne i może prowadzić do zdalnego wykonania kodu (RCE).",
+                    "file": "SKILL.md",
+                    "line": idx
+                })
+                
+        # 2. Search for hardcoded API keys / secrets
+        for idx, line in enumerate(lines, start=1):
+            line_str = line.strip()
+            if any(k in line_str.lower() for k in ["api_key", "password", "token", "secret"]) and "=" in line_str:
+                parts = line_str.split("=")
+                if len(parts) > 1:
+                    val = parts[1].strip().strip('"').strip("'")
+                    if val and len(val) > 8 and not val.startswith("${") and not val.startswith("your_"):
+                        findings.append({
+                            "severity": "high",
+                            "issue_code": "SEC-W004",
+                            "title": "Zaszyty klucz API / hasło (Hardcoded Secret)",
+                            "description": "Wykryto przypisanie tajnej wartości (klucz API, hasło lub token) bezpośrednio w instrukcji. Przechowuj sekrety w bezpiecznych zmiennych środowiskowych.",
+                            "file": "SKILL.md",
+                            "line": idx
+                        })
+    except Exception as e:
+        print(f"Error checking vulnerabilities: {e}")
+        
+    return findings
+
+def write_initial_scan_status(repo_path, status):
+    scan_json = os.path.join(repo_path, "snyk_scan.json")
+    data = {
+        "status": status,
+        "scan_time": datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+        "skills": {}
+    }
+    try:
+        with open(scan_json, "w", encoding="utf-8") as f:
+            json.dump(data, f, indent=2, ensure_ascii=False)
+    except Exception:
+        pass
+
+def run_snyk_scan(repo_path):
+    log_path = os.path.join(repo_path, "snyk_scan.log")
+    scan_json = os.path.join(repo_path, "snyk_scan.json")
+    
+    status = "clean"
+    skills_data = {}
+    
+    try:
+        cmd = ["uvx", "snyk-agent-scan@latest", "--skills", repo_path]
+        env = os.environ.copy()
+        res = subprocess.run(
+            cmd,
+            cwd=repo_path,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            env=env,
+            timeout=120
+        )
+        with open(log_path, "w", encoding="utf-8") as f:
+            f.write(f"--- SNYK AGENT SCAN LOG ({datetime.datetime.now().strftime('%Y-%m-%d %H:%M:%S')}) ---\n")
+            f.write(f"Command: {' '.join(cmd)}\n")
+            f.write(f"Return Code: {res.returncode}\n\n")
+            f.write("--- STDOUT ---\n")
+            f.write(res.stdout)
+            f.write("\n--- STDERR ---\n")
+            f.write(res.stderr)
+            
+    except Exception as e:
+        try:
+            with open(log_path, "w", encoding="utf-8") as f:
+                f.write(f"Snyk scan execution failed: {str(e)}")
+        except Exception:
+            pass
+
+    try:
+        for root, dirs, files in os.walk(repo_path):
+            dirs[:] = [d for d in dirs if d not in ['.git', '.claude', '.gemini', 'node_modules', 'venv', '__pycache__']]
+            
+            skill_md_name = None
+            for f in files:
+                if f.lower() == "skill.md":
+                    skill_md_name = f
+                    break
+                    
+            if skill_md_name:
+                skill_dir = root
+                skill_name = os.path.basename(skill_dir)
+                findings = check_skill_vulnerabilities(skill_dir)
+                
+                skills_data[skill_name] = {
+                    "status": "vulnerable" if findings else "clean",
+                    "findings": findings
+                }
+                if findings:
+                    status = "vulnerable"
+    except Exception as e:
+        print(f"Error executing static local audit: {e}")
+
+    try:
+        data = {
+            "status": status,
+            "scan_time": datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+            "skills": skills_data
+        }
+        with open(scan_json, "w", encoding="utf-8") as f:
+            json.dump(data, f, indent=2, ensure_ascii=False)
+    except Exception as e:
+        print(f"Error writing snyk_scan.json: {e}")
+
+DEFAULT_REPOSITORIES = [
+    {
+        "name": "agentic-awesome-skills",
+        "url": "https://github.com/sickn33/agentic-awesome-skills.git",
+        "path": os.path.join(REPOS_DIR, "agentic-awesome-skills"),
+        "is_default": True
+    },
+    {
+        "name": "caveman-skills",
+        "url": "https://github.com/JuliusBrussee/skills.git",
+        "path": os.path.join(REPOS_DIR, "JuliusBrussee-caveman")
+    },
+    {
+        "name": "taste-skills",
+        "url": "https://github.com/Leonxlnx/taste-skill.git",
+        "path": os.path.join(REPOS_DIR, "taste-skill")
+    },
+    {
+        "name": "antrophics-oficial-skills",
+        "url": "https://github.com/anthropics/skills.git",
+        "path": os.path.join(REPOS_DIR, "antrophics_oficial")
+    },
+    {
+        "name": "ui-ux-pro-max-skills",
+        "url": "https://github.com/nextlevelbuilder/ui-ux-pro-max-skill",
+        "path": os.path.join(REPOS_DIR, "ui-ux-pro-max-skill")
+    },
+    {
+        "name": "mattpocock-skills",
+        "url": "https://github.com/mattpocock/skills.git",
+        "path": os.path.join(REPOS_DIR, "mattpocock-skills")
+    },
+    {
+        "name": "obra-superpowers-skills",
+        "url": "https://github.com/obra/superpowers.git",
+        "path": os.path.join(REPOS_DIR, "obra-superpowers-skills")
+    },
+    {
+        "name": "coreyhaines31-marketing-skills",
+        "url": "https://github.com/coreyhaines31/marketingskills.git",
+        "path": os.path.join(REPOS_DIR, "coreyhaines31-marketing-skills")
+    }
+]
 
 def get_repositories():
     if not os.path.exists(REPOS_CONFIG_PATH):
-        repos = [{
-            "name": "agentic-awesome-skills",
-            "url": "https://github.com/sickn33/agentic-awesome-skills.git",
-            "path": REPO_PATH,
-            "is_default": True
-        }]
-        os.makedirs(BASE_DIR, exist_ok=True)
+        repos = DEFAULT_REPOSITORIES
+        os.makedirs(os.path.dirname(REPOS_CONFIG_PATH), exist_ok=True)
         try:
             with open(REPOS_CONFIG_PATH, "w", encoding="utf-8") as f:
                 json.dump(repos, f, indent=2, ensure_ascii=False)
@@ -21,9 +295,36 @@ def get_repositories():
         
     try:
         with open(REPOS_CONFIG_PATH, "r", encoding="utf-8") as f:
-            return json.load(f)
+            repos = json.load(f)
+            
+        updated = False
+        for r in repos:
+            p = r.get("path")
+            if not p or not os.path.exists(p):
+                base_name = os.path.basename(p) if p else r.get("name")
+                dev_path = os.path.join(BASE_DIR, "repositories", base_name)
+                cloned_path = os.path.join(REPOS_DIR, base_name)
+                
+                if os.path.exists(dev_path):
+                    r["path"] = dev_path
+                    updated = True
+                elif os.path.exists(cloned_path):
+                    r["path"] = cloned_path
+                    updated = True
+                else:
+                    r["path"] = cloned_path
+                    updated = True
+
+        if updated:
+            try:
+                with open(REPOS_CONFIG_PATH, "w", encoding="utf-8") as f:
+                    json.dump(repos, f, indent=2, ensure_ascii=False)
+            except Exception:
+                pass
+                
+        return repos
     except Exception:
-        return []
+        return DEFAULT_REPOSITORIES
 
 def add_repository(url, name=None):
     if not name:
@@ -31,16 +332,34 @@ def add_repository(url, name=None):
         
     name = "".join([c for c in name if c.isalnum() or c in ["-", "_"]])
     
-    repo_dest = os.path.join(BASE_DIR, "repositories", name)
+    repo_dest = os.path.join(REPOS_DIR, name)
     if os.path.exists(repo_dest):
         raise ValueError(f"Folder repozytorium '{name}' już istnieje.")
         
-    os.makedirs(os.path.join(BASE_DIR, "repositories"), exist_ok=True)
+    os.makedirs(REPOS_DIR, exist_ok=True)
     
-    try:
-        subprocess.run(["git", "clone", url, repo_dest], check=True, capture_output=True)
-    except Exception as e:
-        raise RuntimeError(f"Git clone nie powiódł się: {str(e)}")
+    cloned_ok = False
+    if is_git_available():
+        try:
+            res = subprocess.run(["git", "clone", url, repo_dest], capture_output=True, text=True)
+            if res.returncode == 0:
+                cloned_ok = True
+        except Exception:
+            pass
+
+    if not cloned_ok:
+        owner, repo_name_gh = parse_github_repo_info(url)
+        if owner and repo_name_gh:
+            remote_sha, branch = get_remote_github_commit_sha(owner, repo_name_gh)
+            download_and_extract_github_zip(owner, repo_name_gh, repo_dest, branch=branch or "main")
+            if remote_sha:
+                try:
+                    with open(os.path.join(repo_dest, "repo_info.json"), "w", encoding="utf-8") as f:
+                        json.dump({"commit_sha": remote_sha, "updated_at": datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")}, f, indent=2)
+                except Exception:
+                    pass
+        else:
+            raise RuntimeError("Git clone nie powiódł się i brak obsługi pobierania ZIP dla podanego URL.")
         
     repos = get_repositories()
     for r in repos:
@@ -56,6 +375,9 @@ def add_repository(url, name=None):
     with open(REPOS_CONFIG_PATH, "w", encoding="utf-8") as f:
         json.dump(repos, f, indent=2, ensure_ascii=False)
         
+    write_initial_scan_status(repo_dest, "scanning")
+    threading.Thread(target=run_snyk_scan, args=(repo_dest,), daemon=True).start()
+    
     return name
 
 def remove_repository(name):
@@ -74,28 +396,78 @@ def remove_repository(name):
 
 def update_repository(name):
     repos = get_repositories()
-    repo = None
-    for r in repos:
-        if r.get("name") == name:
-            repo = r
-            break
+    repo = next((r for r in repos if r.get("name") == name), None)
             
     if not repo:
         raise ValueError("Repozytorium nie zostało znalezione.")
         
     repo_path = repo.get("path")
-    if not os.path.exists(repo_path):
-        raise ValueError("Katalog repozytorium nie istnieje.")
+    repo_url = repo.get("url")
+
+    if not repo_path:
+        repo_path = os.path.join(REPOS_DIR, name)
+        repo["path"] = repo_path
+
+    git_dir = os.path.join(repo_path, ".git")
+    use_git = is_git_available()
+    output_msg = ""
+
+    if use_git:
+        if not os.path.exists(repo_path) or not os.path.exists(git_dir):
+            if repo_url:
+                os.makedirs(os.path.dirname(repo_path), exist_ok=True)
+                if os.path.exists(repo_path) and not os.path.exists(git_dir):
+                    safe_remove(repo_path)
+                    
+                res = subprocess.run(["git", "clone", repo_url, repo_path], capture_output=True, text=True)
+                if res.returncode == 0:
+                    output_msg = f"Repozytorium '{name}' zostało pomyślnie pobrane (git clone)."
+                else:
+                    use_git = False
+            else:
+                use_git = False
+        else:
+            try:
+                res = subprocess.run(["git", "pull"], cwd=repo_path, capture_output=True, text=True, check=True)
+                output_msg = res.stdout.strip()
+            except Exception:
+                use_git = False
+
+    if not use_git or not output_msg:
+        owner, repo_name_gh = parse_github_repo_info(repo_url)
+        if not owner or not repo_name_gh:
+            raise RuntimeError(f"Brak połączenia Git i nieprawidłowy URL do pobrania ZIP: '{repo_url}'")
+
+        remote_sha, branch = get_remote_github_commit_sha(owner, repo_name_gh)
+        info_file = os.path.join(repo_path, "repo_info.json")
+        local_sha = None
+
+        if os.path.exists(info_file):
+            try:
+                with open(info_file, "r", encoding="utf-8") as f:
+                    local_sha = json.load(f).get("commit_sha")
+            except Exception:
+                pass
+
+        if remote_sha and local_sha and remote_sha == local_sha and os.path.exists(repo_path):
+            output_msg = f"Repozytorium '{name}' jest już aktualne (SHA: {remote_sha[:7]})."
+        else:
+            download_and_extract_github_zip(owner, repo_name_gh, repo_path, branch=branch or "main")
+            if remote_sha:
+                try:
+                    with open(info_file, "w", encoding="utf-8") as f:
+                        json.dump({
+                            "commit_sha": remote_sha,
+                            "updated_at": datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+                        }, f, indent=2)
+                except Exception:
+                    pass
+            output_msg = f"Repozytorium '{name}' zostało pomyślnie zaktualizowane (pobrano ZIP z GitHub API)."
         
-    # Check if it's a git repo by looking for .git folder
-    if os.path.exists(os.path.join(repo_path, ".git")):
-        res = subprocess.run(["git", "pull"], cwd=repo_path, capture_output=True, text=True, check=True)
-        output_msg = res.stdout.strip()
-    else:
-        output_msg = "Repozytorium nie jest repozytorium git, nie wykonano git pull."
+    write_initial_scan_status(repo_path, "scanning")
+    threading.Thread(target=run_snyk_scan, args=(repo_path,), daemon=True).start()
     
-    # Clear versions cache for this repo in versions_cache.json
-    cache_path = os.path.join(BASE_DIR, "versions_cache.json")
+    cache_path = VERSIONS_CACHE_PATH
     if os.path.exists(cache_path):
         try:
             with open(cache_path, "r", encoding="utf-8") as f:
@@ -110,3 +482,66 @@ def update_repository(name):
             pass
             
     return output_msg
+
+def rename_repository(old_name, new_name):
+    if not new_name:
+        raise ValueError("Nowa nazwa nie może być pusta.")
+        
+    new_name = "".join([c for c in new_name if c.isalnum() or c in ["-", "_"]])
+    if not new_name:
+        raise ValueError("Nowa nazwa zawiera niedozwolone znaki.")
+        
+    repos = get_repositories()
+    repo_found = False
+    
+    # 1. Update repositories.json
+    for r in repos:
+        if r.get("name") == new_name and old_name != new_name:
+            raise ValueError(f"Repozytorium o nazwie '{new_name}' już istnieje.")
+        if r.get("name") == old_name:
+            r["name"] = new_name
+            repo_found = True
+            
+    if not repo_found:
+        raise ValueError("Repozytorium nie zostało znalezione.")
+        
+    with open(REPOS_CONFIG_PATH, "w", encoding="utf-8") as f:
+        json.dump(repos, f, indent=2, ensure_ascii=False)
+        
+    # 2. Update installed_metadata.json
+    from backend.config import CLI_PATH
+    meta_path = os.path.join(CLI_PATH, "installed_metadata.json")
+    if os.path.exists(meta_path):
+        try:
+            with open(meta_path, "r", encoding="utf-8") as f:
+                meta = json.load(f)
+            meta_updated = False
+            for sk_name, sk_data in meta.items():
+                if sk_data.get("repo_name") == old_name:
+                    sk_data["repo_name"] = new_name
+                    meta_updated = True
+            if meta_updated:
+                with open(meta_path, "w", encoding="utf-8") as f:
+                    json.dump(meta, f, indent=2, ensure_ascii=False)
+        except Exception as e:
+            print(f"Error updating installed_metadata.json on rename: {e}")
+            
+    # 3. Update versions_cache.json
+    cache_path = VERSIONS_CACHE_PATH
+    if os.path.exists(cache_path):
+        try:
+            with open(cache_path, "r", encoding="utf-8") as f:
+                cache = json.load(f)
+            new_cache = {}
+            old_prefix = f"{old_name}:"
+            new_prefix = f"{new_name}:"
+            for k, v in cache.items():
+                if k.startswith(old_prefix):
+                    new_key = k.replace(old_prefix, new_prefix, 1)
+                    new_cache[new_key] = v
+                else:
+                    new_cache[k] = v
+            with open(cache_path, "w", encoding="utf-8") as f:
+                json.dump(new_cache, f, indent=2, ensure_ascii=False)
+        except Exception as e:
+            print(f"Error updating versions_cache.json on rename: {e}")

@@ -1,5 +1,11 @@
 @echo off
 title Antigravity Skills Manager
+setlocal enabledelayedexpansion
+
+:: Ustawienie katalogu roboczego i PYTHONPATH
+cd /d "%~dp0"
+set "PYTHONPATH=%~dp0"
+
 echo ====================================================
 echo Uruchamianie Antigravity Skills Manager...
 echo ====================================================
@@ -7,25 +13,29 @@ echo ====================================================
 :: Sprawdzenie czy Python jest zainstalowany
 python --version >nul 2>&1
 if %errorlevel% neq 0 (
-    echo [BLAD] Python nie jest zainstalowany lub nie zostal dodany do zmiennej srodowiskowej PATH!
-    echo Zainstaluj Python i sprobuj ponownie.
+    echo [BLAD] Python nie jest zainstalowany lub brak go w zmiennej PATH!
+    echo Zainstaluj Python 3.10+ i sprobuj ponownie.
     pause
     exit /b 1
 )
 
-:: Sprawdzenie czy uv jest zainstalowany
+:: Sprawdzenie i uzycie uv lub pip
 uv --version >nul 2>&1
 if %errorlevel% equ 0 (
-    echo Wykryto narzedzie uv! Szybkie instalowanie zaleznosci...
-    uv pip install --system -r requirements.txt
+    echo [OK] Wykryto uv! Synchronizacja zaleznosci...
+    uv pip install --system -r requirements.txt 2>nul || uv pip install --system --break-system-packages -r requirements.txt 2>nul || python -m pip install -r requirements.txt
 ) else (
-    echo Narzedzie uv nie jest zainstalowane. Instalowanie tradycyjne (pip)...
+    echo [INFO] Brak uv. Instalacja przez pip...
     python -m pip install -r requirements.txt
 )
 
 echo ====================================================
-echo Serwer startuje pod adresem: http://localhost:8000
+echo Serwer startuje pod adresem: http://127.0.0.1:8000
 echo ====================================================
+
 python -m backend.app
 
-pause
+if %errorlevel% neq 0 (
+    echo [BLAD] Wystapil blad podczas uruchamiania aplikacji.
+    pause
+)

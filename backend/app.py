@@ -7,9 +7,20 @@ from fastapi.responses import FileResponse, HTMLResponse
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 
-from backend.config import BASE_DIR, REPO_PATH, CLI_PATH
+from pydantic import BaseModel
+from typing import Optional
+
+from backend.config import BASE_DIR, REPO_PATH, CLI_PATH, FRONTEND_DIR
 from backend.repositories import get_repositories, add_repository, remove_repository, update_repository
-from backend.skills import load_skills, get_installed_skills, install_skill, uninstall_skill, get_installed_metadata
+from backend.skills import (
+    load_skills, get_installed_skills, install_skill, uninstall_skill,
+    get_installed_metadata, read_installed_skill_content, save_installed_skill_content
+)
+
+class SkillSaveRequest(BaseModel):
+    name: str
+    content: str
+    project_path: Optional[str] = None
 
 app = FastAPI(title="Antigravity Skills Manager")
 
@@ -21,25 +32,39 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+@app.middleware("http")
+async def add_no_cache_headers(request, call_next):
+    response = await call_next(request)
+    response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
+    response.headers["Pragma"] = "no-cache"
+    response.headers["Expires"] = "0"
+    return response
+
 # Mount static files folder
-app.mount("/static", StaticFiles(directory="frontend"), name="static")
+app.mount("/static", StaticFiles(directory=FRONTEND_DIR), name="static")
 
 @app.get("/")
 def get_index():
-    return FileResponse("frontend/index.html")
+    return FileResponse(os.path.join(FRONTEND_DIR, "index.html"))
 
 @app.get("/api/skills")
 def api_get_skills():
     return load_skills()
 
 @app.get("/api/installed")
-def api_get_installed():
-    return get_installed_skills()
+def api_get_installed(project_path: str = Query(None)):
+    return get_installed_skills(project_path)
 
 @app.post("/api/install")
-def api_post_install_skill(name: str = Query(...), path: str = Query(...), repo_name: str = Query("agentic-awesome-skills"), targets: str = Query("gemini,claude")):
+def api_post_install_skill(
+    name: str = Query(...), 
+    path: str = Query(...), 
+    repo_name: str = Query("agentic-awesome-skills"), 
+    targets: str = Query("gemini,claude"),
+    project_path: str = Query(None)
+):
     try:
-        install_skill(name, path, repo_name, targets)
+        install_skill(name, path, repo_name, targets, project_path)
         return {"status": "success", "message": f"Skill '{name}' installed successfully."}
     except FileNotFoundError as e:
         raise HTTPException(status_code=404, detail=str(e))
@@ -47,16 +72,62 @@ def api_post_install_skill(name: str = Query(...), path: str = Query(...), repo_
         raise HTTPException(status_code=500, detail=str(e))
 
 @app.post("/api/uninstall")
-def api_post_uninstall_skill(name: str = Query(...), targets: str = Query("gemini,claude")):
+def api_post_uninstall_skill(
+    name: str = Query(...), 
+    targets: str = Query("gemini,claude"),
+    project_path: str = Query(None)
+):
     try:
-        uninstall_skill(name, targets)
+        uninstall_skill(name, targets, project_path)
         return {"status": "success", "message": f"Skill '{name}' uninstalled successfully from selected targets."}
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 
+@app.get("/api/validate_project_path")
+def api_validate_project_path(path: str = Query(...)):
+    if not path:
+        return {"valid": False, "reason": "Ścieżka nie może być pusta."}
+    if os.path.exists(path) and os.path.isdir(path):
+        return {"valid": True, "path": os.path.abspath(path)}
+    else:
+        return {"valid": False, "reason": "Folder nie istnieje lub nie jest katalogiem."}
+
 @app.get("/api/repositories")
 def api_get_repos():
-    return get_repositories()
+    repos = get_repositories()
+    results = []
+    for r in repos:
+        repo_data = dict(r)
+        repo_path = r.get("path")
+        scan_json = os.path.join(repo_path, "snyk_scan.json")
+        if os.path.exists(scan_json):
+            try:
+                with open(scan_json, "r", encoding="utf-8") as f:
+                    data = json.load(f)
+                repo_data["snyk_status"] = data.get("status", "clean")
+                repo_data["snyk_scan_time"] = data.get("scan_time", "")
+                
+                total_findings = 0
+                vulnerable_skills_count = 0
+                skills_dict = data.get("skills", {})
+                for sk, sk_data in skills_dict.items():
+                    findings_count = len(sk_data.get("findings", []))
+                    if findings_count > 0 or sk_data.get("status") == "vulnerable":
+                        vulnerable_skills_count += 1
+                        total_findings += findings_count
+                
+                repo_data["snyk_vulnerabilities"] = total_findings
+                repo_data["snyk_vulnerable_skills"] = vulnerable_skills_count
+            except Exception:
+                repo_data["snyk_status"] = "error"
+                repo_data["snyk_vulnerabilities"] = 0
+                repo_data["snyk_vulnerable_skills"] = 0
+        else:
+            repo_data["snyk_status"] = "not_scanned"
+            repo_data["snyk_vulnerabilities"] = 0
+            repo_data["snyk_vulnerable_skills"] = 0
+        results.append(repo_data)
+    return results
 
 @app.post("/api/repositories/add")
 def api_post_add_repository(url: str = Query(...), name: str = Query(None)):
@@ -78,6 +149,17 @@ def api_post_remove_repository(name: str = Query(...)):
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 
+@app.post("/api/repositories/rename")
+def api_post_rename_repository(old_name: str = Query(...), new_name: str = Query(...)):
+    try:
+        from backend.repositories import rename_repository
+        rename_repository(old_name, new_name)
+        return {"status": "success", "message": f"Repository '{old_name}' renamed to '{new_name}'."}
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
 @app.post("/api/repositories/update")
 def api_post_update_repository(name: str = Query(...)):
     try:
@@ -91,6 +173,38 @@ def api_post_update_repository(name: str = Query(...)):
 @app.get("/api/installed-meta")
 def api_get_meta():
     return get_installed_metadata()
+
+class SkillSaveRequest(BaseModel):
+    name: str
+    content: str
+    path: Optional[str] = None
+    repo_name: Optional[str] = None
+    project_path: Optional[str] = None
+
+@app.get("/api/skills/content")
+def api_get_skill_content(
+    name: str = Query(...),
+    path: Optional[str] = Query(None),
+    repo_name: Optional[str] = Query(None),
+    project_path: Optional[str] = Query(None)
+):
+    try:
+        data = read_installed_skill_content(name, path, repo_name, project_path)
+        return data
+    except FileNotFoundError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+@app.post("/api/skills/content")
+def api_save_skill_content(req: SkillSaveRequest):
+    try:
+        res = save_installed_skill_content(req.name, req.content, req.path, req.repo_name, req.project_path)
+        return res
+    except FileNotFoundError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
 
 @app.get("/status")
 @app.get("/api/status")
@@ -219,7 +333,7 @@ def explore_path(path: str = ""):
             accumulated += f"/{part}"
             breadcrumbs_html += f' <span style="color: var(--text-muted);">/</span> <a href="/explore{accumulated}">{part}</a>'
             
-        with open("frontend/explore_dir.html", "r", encoding="utf-8") as f:
+        with open(os.path.join(FRONTEND_DIR, "explore_dir.html"), "r", encoding="utf-8") as f:
             template = f.read()
             
         html = template
@@ -249,7 +363,7 @@ def explore_path(path: str = ""):
                     
             parent_path = "/".join(parts[:-1])
             
-            with open("frontend/explore_file.html", "r", encoding="utf-8") as f:
+            with open(os.path.join(FRONTEND_DIR, "explore_file.html"), "r", encoding="utf-8") as f:
                 template = f.read()
                 
             html = template
@@ -260,6 +374,7 @@ def explore_path(path: str = ""):
             html = html.replace("{mod_time}", mod_time)
             html = html.replace("{content_escaped}", escaped_content)
             html = html.replace("{js_parent_path}", json.dumps(parent_path))
+            html = html.replace("{js_file_name}", json.dumps(parts[-1]))
             return HTMLResponse(html)
         except Exception as e:
             raise HTTPException(status_code=500, detail=f"Błąd odczytu pliku: {str(e)}")

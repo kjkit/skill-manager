@@ -1,5 +1,6 @@
 # Virtual environment
 venv/
+.venv/
 
 # Cache files
 __pycache__/
@@ -9,7 +10,16 @@ versions_cache.json
 # Local configurations and cloned repos
 agentic-awesome-skills/
 repositories/
+cloned_repos/
 
+# Release and build output
+/release/
+/dist/
+/build/
+*.spec
+
+# Runtime data
+/data/
 
 # IDEs
 .idea/
@@ -17,3 +27,6 @@ repositories/
 
 # Logs
 *.log
+
+# Local documentation & plans
+/docs/

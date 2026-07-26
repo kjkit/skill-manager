@@ -2,17 +2,42 @@
   {
     "name": "agentic-awesome-skills",
     "url": "https://github.com/sickn33/agentic-awesome-skills.git",
-    "path": "C:\\Users\\konrad\\Desktop\\SKILLE\\repositories\\agentic-awesome-skills",
+    "path": "repositories/agentic-awesome-skills",
     "is_default": true
   },
   {
-    "name": "JuliusBrussee-caveman",
+    "name": "caveman-skills",
     "url": "https://github.com/JuliusBrussee/skills.git",
-    "path": "C:\\Users\\konrad\\Desktop\\SKILLE\\repositories\\JuliusBrussee-caveman"
+    "path": "repositories/JuliusBrussee-caveman"
   },
   {
-    "name": "taste-skill",
+    "name": "taste-skills",
     "url": "https://github.com/Leonxlnx/taste-skill.git",
-    "path": "C:\\Users\\konrad\\Desktop\\SKILLE\\repositories\\taste-skill"
+    "path": "repositories/taste-skill"
+  },
+  {
+    "name": "antrophics-oficial-skills",
+    "url": "https://github.com/anthropics/skills.git",
+    "path": "repositories/antrophics_oficial"
+  },
+  {
+    "name": "ui-ux-pro-max-skills",
+    "url": "https://github.com/nextlevelbuilder/ui-ux-pro-max-skill",
+    "path": "repositories/ui-ux-pro-max-skill"
+  },
+  {
+    "name": "mattpocock-skills",
+    "url": "https://github.com/mattpocock/skills.git",
+    "path": "repositories/mattpocock-skills"
+  },
+  {
+    "name": "obra-superpowers-skills",
+    "url": "https://github.com/obra/superpowers.git",
+    "path": "repositories/obra-superpowers-skills"
+  },
+  {
+    "name": "coreyhaines31-marketing-skills",
+    "url": "https://github.com/coreyhaines31/marketingskills.git",
+    "path": "repositories/coreyhaines31-marketing-skills"
   }
 ]

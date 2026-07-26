@@ -450,6 +450,19 @@ h1 {
     box-shadow: 0 4px 10px rgba(139, 92, 246, 0.15);
 }
 
+.action-btn.edit-btn {
+    background: rgba(59, 130, 246, 0.1);
+    border-color: rgba(59, 130, 246, 0.25);
+    color: #60a5fa;
+}
+
+.action-btn.edit-btn:hover {
+    background: #3b82f6;
+    border-color: transparent;
+    color: white;
+    box-shadow: 0 4px 10px rgba(59, 130, 246, 0.2);
+}
+
 .action-btn.uninstall-btn {
     background: rgba(239, 68, 68, 0.08);
     border-color: rgba(239, 68, 68, 0.2);
@@ -589,6 +602,8 @@ main {
     max-height: 95vh;
     box-shadow: 0 20px 50px rgba(0, 0, 0, 0.5);
     overflow-y: auto;
+    overflow-x: hidden;
+    box-sizing: border-box;
     transform: scale(0.95);
     transition: transform 0.3s ease;
 }
@@ -603,6 +618,7 @@ main {
     display: flex;
     justify-content: space-between;
     align-items: center;
+    box-sizing: border-box;
 }
 
 .modal-header h2 {
@@ -630,10 +646,13 @@ main {
     display: flex;
     flex-direction: column;
     gap: 24px;
+    overflow-x: hidden;
+    box-sizing: border-box;
+    width: 100%;
 }
 
 .repo-list-container {
-    max-height: 480px;
+    max-height: 295px;
     overflow-y: auto;
 }
 
@@ -680,6 +699,15 @@ main {
     padding: 10px;
     color: #fff;
     font-size: 0.9rem;
+    width: 100%;
+    max-width: 100%;
+    box-sizing: border-box;
+}
+
+#add-repo-form {
+    width: 100%;
+    max-width: 100%;
+    box-sizing: border-box;
 }
 
 #add-repo-btn {
@@ -691,9 +719,311 @@ main {
     font-weight: 600;
     cursor: pointer;
     width: 100%;
+    max-width: 100%;
+    box-sizing: border-box;
     transition: transform 0.2s;
 }
 
 #add-repo-btn:hover {
+    transform: scale(1.01);
+}
+
+/* Premium Custom Checkboxes for Skill Card Selection */
+.skill-checkbox-wrapper input[type="checkbox"] {
+    appearance: none;
+    background-color: rgba(255, 255, 255, 0.05);
+    border: 2px solid var(--border-color);
+    border-radius: 6px;
+    width: 20px;
+    height: 20px;
+    cursor: pointer;
+    display: grid;
+    place-content: center;
+    transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.skill-checkbox-wrapper input[type="checkbox"]:hover {
+    border-color: var(--primary-color);
+    box-shadow: 0 0 8px rgba(139, 92, 246, 0.4);
+    transform: scale(1.05);
+}
+
+.skill-checkbox-wrapper input[type="checkbox"]:checked {
+    background: var(--primary-gradient);
+    border-color: transparent;
+    box-shadow: 0 0 10px rgba(139, 92, 246, 0.3);
+}
+
+.skill-checkbox-wrapper input[type="checkbox"]::before {
+    content: "";
+    width: 10px;
+    height: 10px;
+    transform: scale(0);
+    transition: 120ms transform ease-in-out;
+    background-color: white;
+    clip-path: polygon(14% 44%, 0 58%, 38% 96%, 100% 20%, 86% 6%, 38% 70%);
+}
+
+.skill-checkbox-wrapper input[type="checkbox"]:checked::before {
+    transform: scale(1);
+}
+
+/* Premium styles for batch select-all checkbox */
+#batch-select-all {
+    appearance: none;
+    background-color: rgba(255, 255, 255, 0.05);
+    border: 2px solid var(--border-color);
+    border-radius: 4px;
+    width: 18px;
+    height: 18px;
+    cursor: pointer;
+    display: grid;
+    place-content: center;
+    transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+#batch-select-all:hover {
+    border-color: var(--primary-color);
+}
+
+#batch-select-all:checked {
+    background: var(--primary-gradient);
+    border-color: transparent;
+}
+
+#batch-select-all::before {
+    content: "";
+    width: 8px;
+    height: 8px;
+    transform: scale(0);
+    transition: 120ms transform ease-in-out;
+    background-color: white;
+    clip-path: polygon(14% 44%, 0 58%, 38% 96%, 100% 20%, 86% 6%, 38% 70%);
+}
+
+#batch-select-all:checked::before {
+    transform: scale(1);
+}
+
+/* Custom Alert/Confirm Dialog Modals */
+.custom-modal-overlay {
+    display: none;
+    position: fixed;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 100%;
+    background: rgba(10, 10, 15, 0.75);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    z-index: 9999;
+    align-items: center;
+    justify-content: center;
+    opacity: 0;
+    transition: opacity 0.25s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.custom-modal-overlay.active {
+    display: flex;
+    opacity: 1;
+}
+
+.custom-dialog-box {
+    background: rgba(26, 26, 36, 0.95);
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    border-radius: 20px;
+    padding: 24px;
+    width: 90%;
+    max-width: 440px;
+    box-shadow: 0 20px 50px rgba(0, 0, 0, 0.5), 0 0 30px rgba(139, 92, 246, 0.15);
+    transform: scale(0.9);
+    transition: transform 0.25s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+.custom-modal-overlay.active .custom-dialog-box {
+    transform: scale(1);
+}
+
+.custom-dialog-header {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin-bottom: 16px;
+}
+
+.custom-dialog-icon {
+    font-size: 1.6rem;
+}
+
+#custom-dialog-title {
+    font-family: var(--font-display);
+    font-size: 1.15rem;
+    font-weight: 700;
+    color: #fff;
+    margin: 0;
+}
+
+.custom-dialog-body {
+    font-family: var(--font-body);
+    font-size: 0.95rem;
+    color: var(--text-secondary);
+    line-height: 1.5;
+    margin-bottom: 24px;
+}
+
+.custom-dialog-footer {
+    display: flex;
+    justify-content: flex-end;
+    gap: 12px;
+}
+
+.dialog-btn {
+    font-family: var(--font-body);
+    padding: 9px 18px;
+    border-radius: 8px;
+    font-weight: 600;
+    font-size: 0.85rem;
+    cursor: pointer;
+    transition: all 0.2s ease;
+}
+
+.dialog-cancel-btn {
+    background: rgba(255, 255, 255, 0.03);
+    border: 1px solid var(--border-color);
+    color: var(--text-secondary);
+}
+
+.dialog-cancel-btn:hover {
+    background: rgba(255, 255, 255, 0.08);
+    color: #fff;
+}
+
+.dialog-confirm-btn {
+    background: var(--primary-gradient);
+    border: none;
+    color: #fff;
+    box-shadow: 0 4px 12px rgba(139, 92, 246, 0.25);
+}
+
+.dialog-confirm-btn:hover {
+    transform: translateY(-1px);
+    box-shadow: 0 6px 16px rgba(139, 92, 246, 0.4);
+}
+
+/* Security Vulnerability Badge */
+.security-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 0.75rem;
+    font-weight: 600;
+    padding: 4px 10px;
+    border-radius: 6px;
+    margin-top: 10px;
+    text-transform: uppercase;
+    letter-spacing: 0.02em;
+    width: fit-content;
+}
+
+.security-badge.clean {
+    background: rgba(16, 185, 129, 0.1);
+    color: #10b981;
+    border: 1px solid rgba(16, 185, 129, 0.2);
+}
+
+.security-badge.vulnerable {
+    background: rgba(239, 68, 68, 0.1);
+    color: #ef4444;
+    border: 1px solid rgba(239, 68, 68, 0.25);
+    cursor: pointer;
+    transition: all 0.2s ease;
+}
+
+.security-badge.vulnerable:hover {
+    background: rgba(239, 68, 68, 0.18);
+    box-shadow: 0 0 10px rgba(239, 68, 68, 0.2);
     transform: scale(1.02);
 }
+
+/* Vulnerability Item Style inside Modal */
+.vuln-item {
+    background: rgba(255, 255, 255, 0.02);
+    border: 1px solid rgba(255, 255, 255, 0.05);
+    border-radius: 12px;
+    padding: 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.vuln-item-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+}
+
+.vuln-severity {
+    font-size: 0.7rem;
+    font-weight: 700;
+    padding: 2px 8px;
+    border-radius: 4px;
+    text-transform: uppercase;
+}
+
+.vuln-severity.high {
+    background: rgba(239, 68, 68, 0.15);
+    color: #ef4444;
+    border: 1px solid rgba(239, 68, 68, 0.3);
+}
+
+.vuln-severity.medium {
+    background: rgba(245, 158, 11, 0.15);
+    color: #f59e0b;
+    border: 1px solid rgba(245, 158, 11, 0.3);
+}
+
+.vuln-severity.low {
+    background: rgba(99, 102, 241, 0.15);
+    color: #6366f1;
+    border: 1px solid rgba(99, 102, 241, 0.3);
+}
+
+.vuln-title {
+    font-size: 0.95rem;
+    font-weight: 600;
+    color: #fff;
+    margin: 0;
+}
+
+.vuln-desc {
+    font-size: 0.85rem;
+    color: var(--text-secondary);
+    line-height: 1.4;
+    margin: 0;
+}
+
+.vuln-meta {
+    font-family: var(--font-mono);
+    font-size: 0.75rem;
+    color: var(--text-muted);
+}
+
+/* Scroll Lock when modals are active */
+body.modal-open {
+    overflow: hidden;
+}
+
+.skill-cat-pill {
+    font-size: 0.65rem;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: #c084fc;
+    background: rgba(139, 92, 246, 0.1);
+    border: 1px solid rgba(139, 92, 246, 0.2);
+    padding: 2px 6px;
+    border-radius: 4px;
+    font-weight: 700;
+    white-space: nowrap;
+}
+
+

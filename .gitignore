@@ -30,3 +30,7 @@ cloned_repos/
 
 # Local documentation & plans
 /docs/
+
+# Local agent metadata
+.agents/
+.claude/

@@ -1,41 +1,40 @@
 import os
 import shutil
 import stat
-
 import sys
+from pathlib import Path
 
 def get_resource_path(relative_path: str) -> str:
-    if hasattr(sys, '_MEIPASS'):
-        return os.path.join(sys._MEIPASS, relative_path)
-    return os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), relative_path)
+    if hasattr(sys, "_MEIPASS"):
+        return str(Path(sys._MEIPASS) / relative_path)
+    return str(Path(__file__).resolve().parent.parent / relative_path)
 
-def get_base_dir():
-    if getattr(sys, 'frozen', False):
-        return os.path.dirname(sys.executable)
-    return os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+def get_base_dir() -> str:
+    if getattr(sys, "frozen", False):
+        return str(Path(sys.executable).resolve().parent)
+    return str(Path(__file__).resolve().parent.parent)
 
 BASE_DIR = get_base_dir()
 FRONTEND_DIR = get_resource_path("frontend")
 
-if getattr(sys, 'frozen', False):
-    DATA_DIR = os.path.join(BASE_DIR, "data")
+if getattr(sys, "frozen", False):
+    DATA_DIR = str(Path(BASE_DIR) / "data")
 else:
     DATA_DIR = BASE_DIR
 
-os.makedirs(DATA_DIR, exist_ok=True)
+Path(DATA_DIR).mkdir(parents=True, exist_ok=True)
 
-REPO_PATH = os.path.join(BASE_DIR, "repositories", "agentic-awesome-skills")
-INDEX_PATH = os.path.join(REPO_PATH, "skills_index.json")
-CLI_PATH = os.path.join(os.path.expanduser("~"), ".gemini", "antigravity-cli")
-CLAUDE_PATH = os.path.join(os.path.expanduser("~"), ".claude", "skills")
+REPO_PATH = str(Path(BASE_DIR) / "repositories" / "agentic-awesome-skills")
+INDEX_PATH = str(Path(REPO_PATH) / "skills_index.json")
+CLI_PATH = str(Path.home() / ".gemini" / "antigravity-cli")
+CLAUDE_PATH = str(Path.home() / ".claude" / "skills")
 
-REPOS_CONFIG_PATH = os.path.join(DATA_DIR, "repositories.json")
-VERSIONS_CACHE_PATH = os.path.join(DATA_DIR, "versions_cache.json")
-INSTALLED_META_PATH = os.path.join(DATA_DIR, "installed_metadata.json")
-SNYK_SCAN_PATH = os.path.join(DATA_DIR, "snyk_scan.json")
-SNYK_LOG_PATH = os.path.join(DATA_DIR, "snyk_scan.log")
-REPOS_DIR = os.path.join(DATA_DIR, "cloned_repos")
-os.makedirs(REPOS_DIR, exist_ok=True)
+REPOS_CONFIG_PATH = str(Path(DATA_DIR) / "repositories.json")
+VERSIONS_CACHE_PATH = str(Path(DATA_DIR) / "versions_cache.json")
+SNYK_SCAN_PATH = str(Path(DATA_DIR) / "snyk_scan.json")
+SNYK_LOG_PATH = str(Path(DATA_DIR) / "snyk_scan.log")
+REPOS_DIR = str(Path(DATA_DIR) / "cloned_repos")
+Path(REPOS_DIR).mkdir(parents=True, exist_ok=True)
 
 DEV_CATS = ["development", "web-development", "backend", "frontend", "mobile", "framework", "code", "programming", "testing", "javascript", "granular-workflow-bundle"]
 CLOUD_CATS = ["cloud", "devops", "kubernetes", "docker", "serverless", "infrastructure"]
@@ -59,7 +58,7 @@ CATEGORY_MAP = {
     "Biznes & Marketing": ["biz", "market", "sales", "seo", "crm", "lead", "campaign", "brand", "customer", "product", "revenue"],
 }
 
-def get_high_level_group(cat):
+def get_high_level_group(cat: str) -> str:
     cat_lower = cat.lower()
     if cat_lower in DEV_CATS or any(k in cat_lower for k in ["dev", "web", "front", "back", "test", "code"]):
         return "Programowanie & Web"
@@ -76,49 +75,30 @@ def get_high_level_group(cat):
     else:
         return "Inne / Nieskategoryzowane"
 
-def get_skill_categories(cat, name="", desc=""):
+def get_skill_categories(cat: str, name: str = "", desc: str = "") -> list[str]:
     """Returns a list of category labels for a skill based on its category, name, and description."""
     text = f"{cat} {name} {desc}".lower()
-    matched = []
-    for label, keywords in CATEGORY_MAP.items():
-        if any(kw in text for kw in keywords):
-            matched.append(label)
+    matched = [label for label, keywords in CATEGORY_MAP.items() if any(kw in text for kw in keywords)]
     return matched if matched else ["Inne / Nieskategoryzowane"]
 
-def safe_remove(path):
-    if not os.path.exists(path):
+def safe_remove(path: str | Path) -> None:
+    p = Path(path)
+    if not p.exists():
         return
-    def remove_readonly(func, p, excinfo):
+    def remove_readonly(func, file_path, excinfo):
         try:
-            os.chmod(p, stat.S_IWRITE)
-            func(p)
+            os.chmod(file_path, stat.S_IWRITE)
+            func(file_path)
         except Exception:
             pass
-    if os.path.isdir(path):
-        shutil.rmtree(path, onerror=remove_readonly)
+    if p.is_dir():
+        shutil.rmtree(p, onerror=remove_readonly)
     else:
         try:
-            os.chmod(path, stat.S_IWRITE)
-            os.remove(path)
+            os.chmod(p, stat.S_IWRITE)
+            p.unlink()
         except Exception:
             try:
-                os.remove(path)
+                p.unlink()
             except Exception:
                 pass
-
-def get_high_level_group(cat):
-    cat_lower = cat.lower()
-    if cat_lower in DEV_CATS or any(k in cat_lower for k in ["dev", "web", "front", "back", "test", "code"]):
-        return "Programowanie & Web"
-    elif cat_lower in CLOUD_CATS or any(k in cat_lower for k in ["cloud", "infra", "ops"]):
-        return "Chmura & DevOps"
-    elif cat_lower in AI_CATS or any(k in cat_lower for k in ["ai", "ml", "agent", "sci", "data"]):
-        return "AI & Agentic Systems"
-    elif cat_lower in SECURITY_CATS or any(k in cat_lower for k in ["sec", "audit"]):
-        return "Bezpieczeństwo & Audyt"
-    elif cat_lower in BIZ_CATS or any(k in cat_lower for k in ["biz", "market", "content", "sales", "seo"]):
-        return "Biznes & Marketing"
-    elif cat_lower in AUTO_CATS or any(k in cat_lower for k in ["auto", "workf", "integr"]):
-        return "Automatyzacja & Workflows"
-    else:
-        return "Inne / Nieskategoryzowane"

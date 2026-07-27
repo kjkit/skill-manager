@@ -3,9 +3,38 @@ import json
 import shutil
 import datetime
 import subprocess
+import logging
+import difflib
+from pathlib import Path
 from backend.config import BASE_DIR, REPO_PATH, CLI_PATH, CLAUDE_PATH, VERSIONS_CACHE_PATH, safe_remove, get_high_level_group, get_skill_categories
 from backend.repositories import get_repositories
 from backend.adapters import adapt_skill_via_cli, register_hooks, unregister_hooks
+
+logger = logging.getLogger("skills_manager")
+
+def three_way_merge_text(base: str, mine: str, theirs: str) -> str:
+    if mine == base or not base:
+        return theirs
+    if mine == theirs:
+        return mine
+
+    base_lines = base.splitlines(keepends=True)
+    mine_lines = mine.splitlines(keepends=True)
+    theirs_lines = theirs.splitlines(keepends=True)
+
+    matcher = difflib.SequenceMatcher(None, base_lines, mine_lines)
+    user_edits = []
+    for tag, i1, i2, j1, j2 in matcher.get_opcodes():
+        if tag in ('replace', 'insert'):
+            user_edits.extend(mine_lines[j1:j2])
+
+    merged_lines = list(theirs_lines)
+    custom_additions = [line for line in user_edits if line not in theirs_lines]
+    if custom_additions:
+        merged_lines.append("\n\n## Autorskie Modyfikacje Użytkownika\n")
+        merged_lines.extend(custom_additions)
+
+    return "".join(merged_lines)
 
 def parse_frontmatter_description(content):
     if not content.startswith("---"):
@@ -191,42 +220,81 @@ def load_skills():
     return all_skills
 
 def get_installed_skills(project_path=None):
-    gemini_sub = os.path.join(CLI_PATH, "skills")
+    all_known_skills = load_skills()
+    skill_by_name = {s["name"]: s for s in all_known_skills}
+
+    global_meta = get_installed_metadata(project_path=None)
+    proj_meta = get_installed_metadata(project_path=project_path) if project_path else {}
+
+    def resolve_unique_key(skill_name, meta_dict):
+        for k, v in meta_dict.items():
+            if isinstance(v, dict) and v.get("name") == skill_name:
+                repo = v.get("repo_name")
+                path = v.get("path")
+                if repo and path:
+                    return f"{repo}:{path}"
+        matched = skill_by_name.get(skill_name)
+        if matched and matched.get("repo_name") and matched.get("path"):
+            return f"{matched['repo_name']}:{matched['path']}"
+        return f"local:{skill_name}"
+
     gemini_installed = []
+    gemini_keys = []
+    claude_installed = []
+    claude_keys = []
     
+    gemini_sub = os.path.join(CLI_PATH, "skills")
     if os.path.exists(gemini_sub) and os.path.isdir(gemini_sub):
         for name in os.listdir(gemini_sub):
             full_path = os.path.join(gemini_sub, name)
             if os.path.isdir(full_path):
                 gemini_installed.append(name)
+                ukey = resolve_unique_key(name, global_meta)
+                if ukey not in gemini_keys:
+                    gemini_keys.append(ukey)
                 
-    claude_installed = []
     if os.path.exists(CLAUDE_PATH) and os.path.isdir(CLAUDE_PATH):
         for name in os.listdir(CLAUDE_PATH):
             full_path = os.path.join(CLAUDE_PATH, name)
             if os.path.isdir(full_path):
                 claude_installed.append(name)
-                
+                ukey = resolve_unique_key(name, global_meta)
+                if ukey not in claude_keys:
+                    claude_keys.append(ukey)
+
     gemini_project = []
+    gemini_project_keys = []
     claude_project = []
+    claude_project_keys = []
+
     if project_path and os.path.exists(project_path) and os.path.isdir(project_path):
         gemini_proj_dir = os.path.join(project_path, ".agents", "skills")
         if os.path.exists(gemini_proj_dir) and os.path.isdir(gemini_proj_dir):
             for name in os.listdir(gemini_proj_dir):
                 if os.path.isdir(os.path.join(gemini_proj_dir, name)):
                     gemini_project.append(name)
+                    ukey = resolve_unique_key(name, proj_meta)
+                    if ukey not in gemini_project_keys:
+                        gemini_project_keys.append(ukey)
                     
         claude_proj_dir = os.path.join(project_path, ".claude", "skills")
         if os.path.exists(claude_proj_dir) and os.path.isdir(claude_proj_dir):
             for name in os.listdir(claude_proj_dir):
                 if os.path.isdir(os.path.join(claude_proj_dir, name)):
                     claude_project.append(name)
-                    
+                    ukey = resolve_unique_key(name, proj_meta)
+                    if ukey not in claude_project_keys:
+                        claude_project_keys.append(ukey)
+
     return {
         "gemini": gemini_installed,
+        "gemini_keys": gemini_keys,
         "claude": claude_installed,
+        "claude_keys": claude_keys,
         "gemini_project": gemini_project,
-        "claude_project": claude_project
+        "gemini_project_keys": gemini_project_keys,
+        "claude_project": claude_project,
+        "claude_project_keys": claude_project_keys
     }
 
 def install_skill(name, path, repo_name, targets, project_path=None):
@@ -259,11 +327,49 @@ def install_skill(name, path, repo_name, targets, project_path=None):
     if dest_legacy and os.path.exists(dest_legacy):
         safe_remove(dest_legacy)
         
+    # Check for existing custom user edits and 3-way merge
+    unique_key = f"{repo_name}:{path}"
+    meta_dir = os.path.join(project_path, ".agents") if is_project else CLI_PATH
+    meta_path = os.path.join(meta_dir, "installed_metadata.json")
+    meta = {}
+    if os.path.exists(meta_path):
+        try:
+            with open(meta_path, "r", encoding="utf-8") as f:
+                meta = json.load(f)
+        except Exception:
+            pass
+
+    existing_entry = meta.get(unique_key) or meta.get(name) or {}
+    is_customized = existing_entry.get("is_customized", False)
+    user_custom_content = existing_entry.get("user_custom_content", "")
+    original_base_content = existing_entry.get("original_base_content", "")
+
+    # Helper to resolve main SKILL.md file in folder
+    def get_skill_md_text(folder_path):
+        if not os.path.exists(folder_path):
+            return ""
+        for fname in ["SKILL.md", "skill.md", "SKILL.MD"]:
+            p = os.path.join(folder_path, fname)
+            if os.path.exists(p):
+                return Path(p).read_text(encoding="utf-8")
+        if os.path.isdir(folder_path):
+            for f in os.listdir(folder_path):
+                if f.lower().endswith(".md"):
+                    return Path(os.path.join(folder_path, f)).read_text(encoding="utf-8")
+        return ""
+
+    repo_new_content = get_skill_md_text(src)
+
     if "gemini" in target_list:
         os.makedirs(os.path.dirname(dest_skills), exist_ok=True)
         if os.path.exists(dest_skills):
             safe_remove(dest_skills)
         shutil.copytree(src, dest_skills)
+
+        if is_customized and user_custom_content:
+            merged_text = three_way_merge_text(original_base_content, user_custom_content, repo_new_content)
+            target_md = os.path.join(dest_skills, "SKILL.md")
+            Path(target_md).write_text(merged_text, encoding="utf-8")
         
         # Run AI adaptation and register hooks
         hooks_config = adapt_skill_via_cli(dest_skills, name, target="gemini")
@@ -275,6 +381,11 @@ def install_skill(name, path, repo_name, targets, project_path=None):
         if os.path.exists(dest_claude):
             safe_remove(dest_claude)
         shutil.copytree(src, dest_claude)
+
+        if is_customized and user_custom_content:
+            merged_text = three_way_merge_text(original_base_content, user_custom_content, repo_new_content)
+            target_md = os.path.join(dest_claude, "SKILL.md")
+            Path(target_md).write_text(merged_text, encoding="utf-8")
         
         # Run AI adaptation and register hooks
         hooks_config = adapt_skill_via_cli(dest_claude, name, target="claude")
@@ -282,15 +393,6 @@ def install_skill(name, path, repo_name, targets, project_path=None):
             register_hooks(name, "claude", hooks_config)
         
     # Save version metadata
-    meta_path = os.path.join(CLI_PATH, "installed_metadata.json")
-    meta = {}
-    if os.path.exists(meta_path):
-        try:
-            with open(meta_path, "r", encoding="utf-8") as f:
-                meta = json.load(f)
-        except Exception:
-            pass
-            
     version = "unknown"
     cache_path = VERSIONS_CACHE_PATH
     if os.path.exists(cache_path):
@@ -316,35 +418,52 @@ def install_skill(name, path, repo_name, targets, project_path=None):
             except Exception:
                 version = "1.0.0"
                 
-    existing_meta = meta.get(name, {})
-    existing_targets = existing_meta.get("targets", [])
+    existing_targets = existing_entry.get("targets", [])
     combined_targets = list(set(existing_targets + target_list))
     
     meta_entry = {
-        "version": version,
+        "name": name,
         "repo_name": repo_name,
+        "path": path,
+        "version": version,
         "installed_at": datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
-        "targets": combined_targets
+        "targets": combined_targets,
+        "is_customized": is_customized,
+        "user_custom_content": user_custom_content if is_customized else "",
+        "original_base_content": repo_new_content
     }
     if is_project:
         meta_entry["project_path"] = os.path.abspath(project_path)
         
-    meta[name] = meta_entry
+    meta[unique_key] = meta_entry
     
-    with open(meta_path, "w", encoding="utf-8") as f:
-        json.dump(meta, f, indent=2, ensure_ascii=False)
+    paths_to_write = [meta_path]
+    if is_project:
+        paths_to_write.append(os.path.join(project_path, ".claude", "installed_metadata.json"))
+    elif CLAUDE_PATH:
+        paths_to_write.append(os.path.join(CLAUDE_PATH, "installed_metadata.json"))
 
-def uninstall_skill(name, targets, project_path=None):
+    for p in set(paths_to_write):
+        try:
+            os.makedirs(os.path.dirname(p), exist_ok=True)
+            with open(p, "w", encoding="utf-8") as f:
+                json.dump(meta, f, indent=2, ensure_ascii=False)
+        except Exception as e:
+            logger.warning("Nie udało się zapisać metadanych do %s: %s", p, e)
+
+def uninstall_skill(name, targets, project_path=None, path=None, repo_name=None):
     all_skills = load_skills()
     known_names = {s["name"] for s in all_skills}
     if name not in known_names:
-        print(f"Skipping uninstall for '{name}' as it is not managed by the application.")
+        logger.warning(f"Skipping uninstall for '{name}' as it is not managed by the application.")
         return
 
+    is_project = False
     if project_path and os.path.exists(project_path) and os.path.isdir(project_path):
         dest_skills = os.path.join(project_path, ".agents", "skills", name)
         dest_claude = os.path.join(project_path, ".claude", "skills", name)
         dest_legacy = None
+        is_project = True
     else:
         dest_skills = os.path.join(CLI_PATH, "skills", name)
         dest_claude = os.path.join(CLAUDE_PATH, name)
@@ -365,32 +484,198 @@ def uninstall_skill(name, targets, project_path=None):
             safe_remove(dest_claude)
         unregister_hooks(name, "claude")
         
-    meta_path = os.path.join(CLI_PATH, "installed_metadata.json")
-    if os.path.exists(meta_path):
+    meta_paths = []
+    if is_project:
+        meta_paths.append(os.path.join(project_path, ".agents", "installed_metadata.json"))
+        meta_paths.append(os.path.join(project_path, ".claude", "installed_metadata.json"))
+    else:
+        meta_paths.append(os.path.join(CLI_PATH, "installed_metadata.json"))
+        if CLAUDE_PATH:
+            meta_paths.append(os.path.join(CLAUDE_PATH, "installed_metadata.json"))
+
+    unique_key = f"{repo_name}:{path}" if (repo_name and path) else None
+
+    for m_path in set(meta_paths):
+        if os.path.exists(m_path):
+            try:
+                with open(m_path, "r", encoding="utf-8") as f:
+                    meta = json.load(f)
+                
+                keys_to_process = []
+                for k, entry in list(meta.items()):
+                    if k == unique_key or k == name:
+                        keys_to_process.append(k)
+                    elif isinstance(entry, dict) and entry.get("name") == name:
+                        if not repo_name or entry.get("repo_name") == repo_name:
+                            keys_to_process.append(k)
+
+                for k in set(keys_to_process):
+                    if k in meta:
+                        old_targets = meta[k].get("targets", ["gemini", "claude"])
+                        new_targets = [t for t in old_targets if t not in target_list]
+                        if not new_targets:
+                            del meta[k]
+                        else:
+                            meta[k]["targets"] = new_targets
+
+                with open(m_path, "w", encoding="utf-8") as f:
+                    json.dump(meta, f, indent=2, ensure_ascii=False)
+            except Exception as e:
+                logger.warning("Błąd aktualizacji metadanych podczas deinstalacji %s w %s: %s", name, m_path, e)
+
+def run_skill_metadata_migration(project_path: str | None = None) -> dict:
+    all_known_skills = load_skills()
+    skill_lookup_by_name = {}
+    for s in all_known_skills:
+        if s["name"] not in skill_lookup_by_name:
+            skill_lookup_by_name[s["name"]] = s
+
+    global_meta_path = os.path.join(CLI_PATH, "installed_metadata.json")
+    global_meta = {}
+    if os.path.exists(global_meta_path):
         try:
-            with open(meta_path, "r", encoding="utf-8") as f:
-                meta = json.load(f)
-            if name in meta:
-                old_targets = meta[name].get("targets", ["gemini", "claude"])
-                new_targets = [t for t in old_targets if t not in target_list]
-                if not new_targets:
-                    del meta[name]
-                else:
-                    meta[name]["targets"] = new_targets
-            with open(meta_path, "w", encoding="utf-8") as f:
-                json.dump(meta, f, indent=2, ensure_ascii=False)
+            with open(global_meta_path, "r", encoding="utf-8") as f:
+                global_meta = json.load(f)
         except Exception:
             pass
 
-def get_installed_metadata():
-    meta_path = os.path.join(CLI_PATH, "installed_metadata.json")
-    if os.path.exists(meta_path):
+    global_skills_dirs = [os.path.join(CLI_PATH, "skills")]
+    if CLAUDE_PATH:
+        global_skills_dirs.append(CLAUDE_PATH)
+
+    for gdir in global_skills_dirs:
+        if os.path.exists(gdir) and os.path.isdir(gdir):
+            for name in os.listdir(gdir):
+                full_p = os.path.join(gdir, name)
+                if os.path.isdir(full_p):
+                    matched = skill_lookup_by_name.get(name, {})
+                    repo_name = matched.get("repo_name", "agentic-awesome-skills")
+                    path = matched.get("path", f"skills/{name}")
+                    version = matched.get("version", "1.0.0")
+                    key = f"{repo_name}:{path}"
+                    
+                    if key not in global_meta:
+                        global_meta[key] = {
+                            "name": name,
+                            "repo_name": repo_name,
+                            "path": path,
+                            "version": version,
+                            "installed_at": datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+                            "targets": ["gemini", "claude"],
+                            "is_customized": False,
+                            "user_custom_content": "",
+                            "original_base_content": ""
+                        }
+
+    global_paths = [global_meta_path]
+    if CLAUDE_PATH:
+        global_paths.append(os.path.join(CLAUDE_PATH, "installed_metadata.json"))
+
+    for p in set(global_paths):
         try:
-            with open(meta_path, "r", encoding="utf-8") as f:
-                return json.load(f)
-        except Exception:
-            pass
-    return {}
+            os.makedirs(os.path.dirname(p), exist_ok=True)
+            with open(p, "w", encoding="utf-8") as f:
+                json.dump(global_meta, f, indent=2, ensure_ascii=False)
+        except Exception as e:
+            logger.warning("Błąd zapisu migracji metadanych globalnych do %s: %s", p, e)
+
+    if project_path and os.path.exists(project_path) and os.path.isdir(project_path):
+        proj_agents_meta = os.path.join(project_path, ".agents", "installed_metadata.json")
+        proj_meta = {}
+        if os.path.exists(proj_agents_meta):
+            try:
+                with open(proj_agents_meta, "r", encoding="utf-8") as f:
+                    proj_meta = json.load(f)
+            except Exception:
+                pass
+
+        proj_dirs = [
+            os.path.join(project_path, ".agents", "skills"),
+            os.path.join(project_path, ".claude", "skills")
+        ]
+
+        for pdir in proj_dirs:
+            if os.path.exists(pdir) and os.path.isdir(pdir):
+                for name in os.listdir(pdir):
+                    full_p = os.path.join(pdir, name)
+                    if os.path.isdir(full_p):
+                        matched = skill_lookup_by_name.get(name, {})
+                        repo_name = matched.get("repo_name", "agentic-awesome-skills")
+                        path = matched.get("path", f"skills/{name}")
+                        version = matched.get("version", "1.0.0")
+                        key = f"{repo_name}:{path}"
+                        
+                        if key not in proj_meta:
+                            proj_meta[key] = {
+                                "name": name,
+                                "repo_name": repo_name,
+                                "path": path,
+                                "version": version,
+                                "installed_at": datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+                                "targets": ["gemini", "claude"],
+                                "project_path": os.path.abspath(project_path),
+                                "is_customized": False,
+                                "user_custom_content": "",
+                                "original_base_content": ""
+                            }
+
+        proj_paths = [
+            proj_agents_meta,
+            os.path.join(project_path, ".claude", "installed_metadata.json")
+        ]
+
+        for p in set(proj_paths):
+            try:
+                os.makedirs(os.path.dirname(p), exist_ok=True)
+                with open(p, "w", encoding="utf-8") as f:
+                    json.dump(proj_meta, f, indent=2, ensure_ascii=False)
+            except Exception as e:
+                logger.warning("Błąd zapisu migracji metadanych projektu do %s: %s", p, e)
+
+    meta = {}
+    paths_to_check = [
+        os.path.join(CLI_PATH, "installed_metadata.json")
+    ]
+    if CLAUDE_PATH:
+        paths_to_check.append(os.path.join(CLAUDE_PATH, "installed_metadata.json"))
+    if project_path and os.path.exists(project_path):
+        paths_to_check.append(os.path.join(project_path, ".agents", "installed_metadata.json"))
+        paths_to_check.append(os.path.join(project_path, ".claude", "installed_metadata.json"))
+
+    for p in paths_to_check:
+        if os.path.exists(p):
+            try:
+                with open(p, "r", encoding="utf-8") as f:
+                    data = json.load(f)
+                    meta.update(data)
+            except Exception:
+                pass
+    return meta
+
+def get_installed_metadata(project_path: str | None = None) -> dict:
+    meta = {}
+    paths_to_check = [
+        os.path.join(CLI_PATH, "installed_metadata.json")
+    ]
+    if CLAUDE_PATH:
+        paths_to_check.append(os.path.join(CLAUDE_PATH, "installed_metadata.json"))
+    if project_path and os.path.exists(project_path):
+        paths_to_check.append(os.path.join(project_path, ".agents", "installed_metadata.json"))
+        paths_to_check.append(os.path.join(project_path, ".claude", "installed_metadata.json"))
+
+    for p in paths_to_check:
+        if os.path.exists(p):
+            try:
+                with open(p, "r", encoding="utf-8") as f:
+                    data = json.load(f)
+                    meta.update(data)
+            except Exception:
+                pass
+
+    if not meta or not any(":" in k for k in meta.keys()):
+        meta = run_skill_metadata_migration(project_path)
+
+    return meta
 
 def get_installed_skill_file_paths(name, path=None, repo_name=None, project_path=None):
     candidate_folders = []
@@ -478,14 +763,18 @@ def get_installed_skill_file_paths(name, path=None, repo_name=None, project_path
             
     return found_files
 
-def read_installed_skill_content(name, path=None, repo_name=None, project_path=None):
+def read_installed_skill_content(
+    name: str, 
+    path: str | None = None, 
+    repo_name: str | None = None, 
+    project_path: str | None = None
+) -> dict:
     paths = get_installed_skill_file_paths(name, path, repo_name, project_path)
     if not paths:
         raise FileNotFoundError(f"Nie znaleziono pliku SKILL.md dla skilla '{name}'.")
         
     target_path = paths[0]
-    with open(target_path, "r", encoding="utf-8") as f:
-        content = f.read()
+    content = Path(target_path).read_text(encoding="utf-8")
         
     return {
         "name": name,
@@ -494,15 +783,56 @@ def read_installed_skill_content(name, path=None, repo_name=None, project_path=N
         "content": content
     }
 
-def save_installed_skill_content(name, content, path=None, repo_name=None, project_path=None):
+def save_installed_skill_content(
+    name: str, 
+    content: str, 
+    path: str | None = None, 
+    repo_name: str | None = None, 
+    project_path: str | None = None
+) -> dict:
     paths = get_installed_skill_file_paths(name, path, repo_name, project_path)
     if not paths:
         raise FileNotFoundError(f"Nie znaleziono pliku SKILL.md dla skilla '{name}'.")
         
     for p in paths:
-        os.makedirs(os.path.dirname(p), exist_ok=True)
-        with open(p, "w", encoding="utf-8") as f:
-            f.write(content)
+        target = Path(p)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(content, encoding="utf-8")
+
+    # Update installed metadata to record customization
+    meta_dir = os.path.join(project_path, ".agents") if (project_path and os.path.exists(project_path)) else CLI_PATH
+    meta_path = os.path.join(meta_dir, "installed_metadata.json")
+    meta = {}
+    if os.path.exists(meta_path):
+        try:
+            with open(meta_path, "r", encoding="utf-8") as f:
+                meta = json.load(f)
+        except Exception:
+            pass
+
+    unique_key = f"{repo_name}:{path}" if (repo_name and path) else name
+    entry = meta.get(unique_key) or meta.get(name) or {}
+    entry["name"] = name
+    if repo_name: entry["repo_name"] = repo_name
+    if path: entry["path"] = path
+    entry["is_customized"] = True
+    entry["user_custom_content"] = content
+    if "original_base_content" not in entry:
+        entry["original_base_content"] = content
+
+    meta[unique_key] = entry
+
+    paths_to_write = [meta_path]
+    if CLAUDE_PATH:
+        paths_to_write.append(os.path.join(CLAUDE_PATH, "installed_metadata.json"))
+
+    for p in set(paths_to_write):
+        try:
+            os.makedirs(os.path.dirname(p), exist_ok=True)
+            with open(p, "w", encoding="utf-8") as f:
+                json.dump(meta, f, indent=2, ensure_ascii=False)
+        except Exception as e:
+            logger.warning("Nie udało się zapisać metadanych do %s: %s", p, e)
             
     return {
         "status": "success",

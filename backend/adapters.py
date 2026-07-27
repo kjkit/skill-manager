@@ -47,7 +47,7 @@ def adapt_skill_via_cli(skill_dir, skill_name, target="gemini"):
 Przepisz wszystkie komendy powłoki tak, aby działały bezbłędnie zarówno na Windows (PowerShell i CMD) jak i w bash (Linux, macOS). Dla poleceń specyficznych dla systemu operacyjnego użyj następujących zasad:
 - `&&` → `;` (PowerShell) lub zachowaj `&&` dla bash — jeśli to możliwe, użyj operatorów kompatybilnych z oboma,
 - `export VAR=val` → `$env:VAR = "val"` (PowerShell) lub `export VAR=val` (bash),
-- ścieżki z `/` → `\` (Windows) lub zachowaj `/` (Unix) — preferuj `/` jako bardziej przenośny,
+- ścieżki z `/` → `\\\\` (Windows) lub zachowaj `/` (Unix) — preferuj `/` jako bardziej przenośny,
 - `rm` → `Remove-Item` (PowerShell) / `rm` (Unix),
 - `ls` → `dir` (CMD) / `ls` (Unix).
 Dla poleceń, które wymagają dwóch wersji, zanotuj w polu `instructions` alternatywę dla Linux/macOS.
@@ -95,7 +95,7 @@ Oto treść oryginalnego SKILL.md:
 
 **Wykonaj następujące zadania:**
 
-1. **Kompatybilność Windows i Unix** — Przepisz wszystkie komendy powłoki tak, aby działały bezbłędnie zarówno w PowerShell/CMD jak i w bash (Linux, macOS). Dla poleceń specyficznych dla systemu: użyj składni PowerShell/CMD i zanotuj w polu `instructions` alternatywy dla Linux/macOS. Zastąp składnię: `&&` → `;` (PowerShell) lub użyj warunkowych operatorów kompatybilnych; `export VAR=val` → `$env:VAR = "val"` (PowerShell) lub `export VAR=val` (bash); ścieżki z `/` → `\\` (Windows) lub zachowaj `/` (Unix). Zapewnij, że skill działa niezawodnie w obu środowiskach.
+1. **Kompatybilność Windows i Unix** — Przepisz wszystkie komendy powłoki tak, aby działały bezbłędnie zarówno w PowerShell/CMD jak i w bash (Linux, macOS). Dla poleceń specyficznych dla systemu: użyj składni PowerShell/CMD i zanotuj w polu `instructions` alternatywy dla Linux/macOS. Zastąp składnię: `&&` → `;` (PowerShell) lub użyj warunkowych operatorów kompatybilnych; `export VAR=val` → `$env:VAR = "val"` (PowerShell) lub `export VAR=val` (bash); ścieżki z `/` → `\\\\` (Windows) lub zachowaj `/` (Unix). Zapewnij, że skill działa niezawodnie w obu środowiskach.
 
 2. **Pole `description` w YAML frontmatter** — Zaktualizuj wartość `description` o bogatą, wielowarstwową treść zawierającą:
    - Opis funkcji skilla jednym zdaniem

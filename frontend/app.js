@@ -19,6 +19,42 @@ let searchQuery = '';
 let projectPath = '';
 let installedGeminiProject = new Set();
 let installedClaudeProject = new Set();
+let installedGeminiKeys = new Set();
+let installedClaudeKeys = new Set();
+let installedGeminiProjectKeys = new Set();
+let installedClaudeProjectKeys = new Set();
+let skillNameCounts = {};
+let skillsByUniqueKey = {};
+
+function getSkillInstallStatus(s) {
+    const uniqueKey = `${s.repo_name}:${s.path}`;
+    const nameCount = skillNameCounts[s.name] || 1;
+
+    const isGlobalGemini = installedGeminiKeys.has(uniqueKey) || (nameCount === 1 && installedGemini.has(s.name));
+    const isProjGemini = installedGeminiProjectKeys.has(uniqueKey) || (nameCount === 1 && installedGeminiProject.has(s.name));
+    const isInstalledGemini = isGlobalGemini || isProjGemini;
+
+    const isGlobalClaude = installedClaudeKeys.has(uniqueKey) || (nameCount === 1 && installedClaude.has(s.name));
+    const isProjClaude = installedClaudeProjectKeys.has(uniqueKey) || (nameCount === 1 && installedClaudeProject.has(s.name));
+    const isInstalledClaude = isGlobalClaude || isProjClaude;
+
+    const isInstalled = activeSystem === 'gemini' ? isInstalledGemini : isInstalledClaude;
+    const isProj = activeSystem === 'gemini' ? isProjGemini : isProjClaude;
+    const isGlobal = activeSystem === 'gemini' ? isGlobalGemini : isGlobalClaude;
+
+    return {
+        uniqueKey,
+        isGlobalGemini,
+        isProjGemini,
+        isInstalledGemini,
+        isGlobalClaude,
+        isProjClaude,
+        isInstalledClaude,
+        isInstalled,
+        isProj,
+        isGlobal
+    };
+}
 
 // Scroll Lock Management Helper
 function updateBodyScrollLock() {
@@ -217,18 +253,31 @@ async function init() {
         const installedUrl = projectPath ? `/api/installed?project_path=${encodeURIComponent(projectPath)}` : '/api/installed';
 
         // Parallel fetch
+        const metaUrl = projectPath ? `/api/installed-meta?project_path=${encodeURIComponent(projectPath)}` : '/api/installed-meta';
         const [skillsRes, installedRes, metaRes] = await Promise.all([
             fetch('/api/skills'),
             fetch(installedUrl),
-            fetch('/api/installed-meta')
+            fetch(metaUrl)
         ]);
         
         skills = await skillsRes.json();
+        skillNameCounts = {};
+        skillsByUniqueKey = {};
+        skills.forEach(s => {
+            skillNameCounts[s.name] = (skillNameCounts[s.name] || 0) + 1;
+            const key = `${s.repo_name}:${s.path}`;
+            skillsByUniqueKey[key] = s;
+        });
         const installedData = await installedRes.json();
         installedGemini = new Set(installedData.gemini || []);
         installedClaude = new Set(installedData.claude || []);
+        installedGeminiKeys = new Set(installedData.gemini_keys || []);
+        installedClaudeKeys = new Set(installedData.claude_keys || []);
+
         installedGeminiProject = new Set(installedData.gemini_project || []);
         installedClaudeProject = new Set(installedData.claude_project || []);
+        installedGeminiProjectKeys = new Set(installedData.gemini_project_keys || []);
+        installedClaudeProjectKeys = new Set(installedData.claude_project_keys || []);
         
         // Update project status indicator dot/text in UI
         const dot = document.getElementById('project-status-dot');
@@ -462,6 +511,8 @@ function renderSkills() {
     skills.forEach(s => {
         const card = document.createElement('div');
         card.id = `skill-card-${s.name.replace(/[^a-zA-Z0-9_-]/g, '_')}`;
+        const uniqueKey = `${s.repo_name}:${s.path}`;
+        card.setAttribute('data-unique-key', uniqueKey);
         card.setAttribute('data-groups', JSON.stringify(s.groups || []));
         card.setAttribute('data-name', s.name.toLowerCase());
         card.setAttribute('data-desc', s.description.toLowerCase());
@@ -472,16 +523,17 @@ function renderSkills() {
         
         skillVulnerabilities[s.name] = s.vulnerabilities || [];
         
-        const isGlobalGemini = installedGemini.has(s.name);
-        const isProjGemini = installedGeminiProject.has(s.name);
-        const isInstalledGemini = isGlobalGemini || isProjGemini;
+        const {
+            isGlobalGemini,
+            isProjGemini,
+            isInstalledGemini,
+            isGlobalClaude,
+            isProjClaude,
+            isInstalledClaude,
+            isInstalled
+        } = getSkillInstallStatus(s);
 
-        const isGlobalClaude = installedClaude.has(s.name);
-        const isProjClaude = installedClaudeProject.has(s.name);
-        const isInstalledClaude = isGlobalClaude || isProjClaude;
-        
-        const isInstalled = activeSystem === 'gemini' ? isInstalledGemini : isInstalledClaude;
-        const meta = installedMeta[s.name] || {};
+        const meta = installedMeta[uniqueKey] || {};
         const hasUpdate = meta.version && meta.version !== s.version;
         
         // Highlight cards that require update
@@ -494,6 +546,11 @@ function renderSkills() {
         let updateBadgeHtml = '';
         if (isInstalled && hasUpdate) {
             updateBadgeHtml = `<span class="update-badge" style="font-size: 0.7rem; color: #f59e0b; font-weight: 700; background: rgba(245, 158, 11, 0.1); padding: 2px 6px; border-radius: 4px; margin-left: 6px;" title="Zainstalowana wersja: v${meta.version}, dostępna: v${s.version}">Dostępna aktualizacja</span>`;
+        }
+
+        let customBadgeHtml = '';
+        if (isInstalled && meta.is_customized) {
+            customBadgeHtml = `<span class="custom-badge" style="font-size: 0.7rem; color: #a78bfa; font-weight: 700; background: rgba(167, 139, 250, 0.15); border: 1px solid rgba(167, 139, 250, 0.3); padding: 2px 6px; border-radius: 4px; margin-left: 6px;" title="Ten skill zawiera Twoje autorskie modyfikacje. Podczas aktualizacji zostaną one scalone (3-Way Merge).">✏️ Zmiany własne</span>`;
         }
 
         let checkboxHtml = '';
@@ -513,24 +570,24 @@ function renderSkills() {
         if (isInstalled) {
             if (hasUpdate) {
                 buttonGroupHtml = `
-                    <div class="button-group" style="display: grid; grid-template-columns: 1fr 1fr 1fr 1fr; gap: 6px; width: 100%;">
+                    <div class="button-group four-btn">
                         <a href="${s.abs_path}" class="explore-btn" target="_blank" title="Eksploruj katalog ze skillem">
                             Eksploruj
                         </a>
                         <button class="action-btn edit-btn" onclick="openSkillEditorModal('${escapedName}', '${escapedPath}', '${repoName}')" title="Edytuj instrukcję SKILL.md">
                             Edytuj
                         </button>
-                        <button class="action-btn uninstall-btn" onclick="handleSkillAction('${escapedName}', '${escapedPath}', '${repoName}', this, 'uninstall')" title="Odinstaluj skill">
-                            Odinstaluj
-                        </button>
                         <button class="action-btn update-btn" onclick="handleSkillAction('${escapedName}', '${escapedPath}', '${repoName}', this, 'install')" title="Zaktualizuj skill do nowszej wersji">
                             Aktualizuj
+                        </button>
+                        <button class="action-btn uninstall-btn" onclick="handleSkillAction('${escapedName}', '${escapedPath}', '${repoName}', this, 'uninstall')" title="Odinstaluj skill">
+                            Odinstaluj
                         </button>
                     </div>
                 `;
             } else {
                 buttonGroupHtml = `
-                    <div class="button-group" style="display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 6px; width: 100%;">
+                    <div class="button-group three-btn">
                         <a href="${s.abs_path}" class="explore-btn" target="_blank" title="Eksploruj katalog ze skillem">
                             Eksploruj
                         </a>
@@ -545,7 +602,7 @@ function renderSkills() {
             }
         } else {
             buttonGroupHtml = `
-                <div class="button-group" style="display: grid; grid-template-columns: 1fr 1fr 1.2fr; gap: 6px; width: 100%;">
+                <div class="button-group three-btn">
                     <a href="${s.abs_path}" class="explore-btn" target="_blank" title="Eksploruj katalog ze skillem">
                         Eksploruj
                     </a>
@@ -574,18 +631,6 @@ function renderSkills() {
                 </div>
             `;
         }
-        let scopeBadgesHtml = '';
-        if (isInstalledGemini || isInstalledClaude) {
-            let badges = [];
-            if (isProjGemini || isProjClaude) {
-                badges.push(`<span style="font-size: 0.7rem; font-weight: 700; color: #60a5fa; background: rgba(59, 130, 246, 0.15); border: 1px solid rgba(59, 130, 246, 0.3); padding: 2px 7px; border-radius: 6px; display: inline-flex; align-items: center; gap: 4px;" title="Zainstalowane w projekcie lokalnym (.agents/skills lub .claude/skills)">📁 Projekt</span>`);
-            }
-            if (isGlobalGemini || isGlobalClaude) {
-                badges.push(`<span style="font-size: 0.7rem; font-weight: 700; color: #c084fc; background: rgba(139, 92, 246, 0.15); border: 1px solid rgba(139, 92, 246, 0.3); padding: 2px 7px; border-radius: 6px; display: inline-flex; align-items: center; gap: 4px;" title="Zainstalowane globalnie w systemie (~/.gemini/skills lub ~/.claude/skills)">🌐 Globalna</span>`);
-            }
-            scopeBadgesHtml = badges.join('');
-        }
-
         card.innerHTML = `
             ${checkboxHtml}
             <div class="skill-header">
@@ -595,28 +640,20 @@ function renderSkills() {
                     </div>
                     <div style="font-size: 0.75rem; color: var(--text-muted); font-weight: 600; white-space: nowrap;">v${s.version}</div>
                 </div>
-                <div class="skill-name">${s.name} ${updateBadgeHtml}</div>
+                <div class="skill-name">${s.name} ${updateBadgeHtml} ${customBadgeHtml}</div>
                 <div class="skill-desc" title="${s.description.replace(/"/g, '&quot;')}">${s.description}</div>
                 ${securityBadgeHtml}
             </div>
             <div class="card-footer" style="display: flex; flex-direction: column; gap: 10px; width: 100%;">
-                <div style="display: flex; justify-content: space-between; align-items: center; width: 100%;">
-                    <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap;">
-                        <span class="skill-source" style="font-size: 0.75rem;">${s.repo_name || 'community'}</span>
-                        ${scopeBadgesHtml}
-                    </div>
-                    <div style="display: flex; gap: 8px;">
-                        ${projectPath ? `
-                            <span style="font-size: 0.72rem; color: var(--text-secondary);" title="Globalnie: ${isGlobalGemini ? 'Tak' : 'Nie'}, W projekcie: ${isProjGemini ? 'Tak' : 'Nie'}">
-                                AGY: G${isGlobalGemini ? '🟢' : '⚪'} P${isProjGemini ? '🟢' : '⚪'}
-                            </span>
-                            <span style="font-size: 0.72rem; color: var(--text-secondary);" title="Globalnie: ${isGlobalClaude ? 'Tak' : 'Nie'}, W projekcie: ${isProjClaude ? 'Tak' : 'Nie'}">
-                                Claude: G${isGlobalClaude ? '🟢' : '⚪'} P${isProjClaude ? '🟢' : '⚪'}
-                            </span>
-                        ` : `
-                            <span style="font-size: 0.75rem; color: var(--text-secondary);">AGY ${isGlobalGemini ? '🟢' : '⚪'}</span>
-                            <span style="font-size: 0.75rem; color: var(--text-secondary);">Claude ${isGlobalClaude ? '🟢' : '⚪'}</span>
-                        `}
+                <div style="display: flex; justify-content: space-between; align-items: center; width: 100%; gap: 8px; flex-wrap: nowrap;">
+                    <span class="skill-source" style="font-size: 0.75rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">${s.repo_name || 'community'}</span>
+                    <div class="system-indicators-group">
+                        <span class="sys-indicator-badge" title="AGY - Globalnie: ${isGlobalGemini ? 'Tak' : 'Nie'}${projectPath ? ', W projekcie: ' + (isProjGemini ? 'Tak' : 'Nie') : ''}">
+                            AGY G${isGlobalGemini ? '🟢' : '⚪'}${projectPath ? ' P' + (isProjGemini ? '🟢' : '⚪') : ''}
+                        </span>
+                        <span class="sys-indicator-badge" title="Claude - Globalnie: ${isGlobalClaude ? 'Tak' : 'Nie'}${projectPath ? ', W projekcie: ' + (isProjClaude ? 'Tak' : 'Nie') : ''}">
+                            CLAUDE G${isGlobalClaude ? '🟢' : '⚪'}${projectPath ? ' P' + (isProjClaude ? '🟢' : '⚪') : ''}
+                        </span>
                     </div>
                 </div>
                 ${buttonGroupHtml}
@@ -640,18 +677,14 @@ function updateStatusFilterCounts() {
     const filteredRepoSkills = skills.filter(s => currentRepoFilter === 'all' || s.repo_name === currentRepoFilter);
 
     filteredRepoSkills.forEach(s => {
-        const isGlobalGemini = installedGemini.has(s.name);
-        const isProjGemini = installedGeminiProject.has(s.name);
-        const isInstalledGemini = isGlobalGemini || isProjGemini;
+        const {
+            uniqueKey,
+            isInstalled,
+            isProj,
+            isGlobal
+        } = getSkillInstallStatus(s);
 
-        const isGlobalClaude = installedClaude.has(s.name);
-        const isProjClaude = installedClaudeProject.has(s.name);
-        const isInstalledClaude = isGlobalClaude || isProjClaude;
-
-        const isInstalled = activeSystem === 'gemini' ? isInstalledGemini : isInstalledClaude;
-        const isProj = activeSystem === 'gemini' ? isProjGemini : isProjClaude;
-        const isGlobal = activeSystem === 'gemini' ? isGlobalGemini : isGlobalClaude;
-        const meta = installedMeta[s.name] || {};
+        const meta = installedMeta[uniqueKey] || {};
         const hasUpdate = meta.version && meta.version !== s.version;
         const needsUpdate = isInstalled && hasUpdate;
 
@@ -704,18 +737,14 @@ function filterSkills() {
         });
         categoryStats["all"].total++;
         
-        const isGlobalGemini = installedGemini.has(s.name);
-        const isProjGemini = installedGeminiProject.has(s.name);
-        const isInstalledGemini = isGlobalGemini || isProjGemini;
+        const {
+            uniqueKey,
+            isInstalled,
+            isProj,
+            isGlobal
+        } = getSkillInstallStatus(s);
 
-        const isGlobalClaude = installedClaude.has(s.name);
-        const isProjClaude = installedClaudeProject.has(s.name);
-        const isInstalledClaude = isGlobalClaude || isProjClaude;
-
-        const isInstalled = activeSystem === 'gemini' ? isInstalledGemini : isInstalledClaude;
-        const isProj = activeSystem === 'gemini' ? isProjGemini : isProjClaude;
-        const isGlobal = activeSystem === 'gemini' ? isGlobalGemini : isGlobalClaude;
-        const meta = installedMeta[s.name] || {};
+        const meta = installedMeta[uniqueKey] || {};
         const hasUpdate = meta.version && meta.version !== s.version;
         const needsUpdate = isInstalled && hasUpdate;
         
@@ -753,10 +782,12 @@ function filterSkills() {
     });
 
     cards.forEach(card => {
+        const uniqueKey = card.getAttribute('data-unique-key');
+        const s = skillsByUniqueKey[uniqueKey];
+
         const groups = JSON.parse(card.getAttribute('data-groups') || '[]');
         const name = card.getAttribute('data-name');
         const desc = card.getAttribute('data-desc');
-        const originalName = card.getAttribute('data-name-original');
         const repoAttr = card.getAttribute('data-repo');
 
         const matchesFilter = currentFilters.size === 0 || groups.some(g => currentFilters.has(g));
@@ -765,19 +796,19 @@ function filterSkills() {
             desc.includes(searchQuery)
         );
 
-        const isGlobalGemini = installedGemini.has(originalName);
-        const isProjGemini = installedGeminiProject.has(originalName);
-        const isInstalledGemini = isGlobalGemini || isProjGemini;
+        let isInstalled = false;
+        let isProj = false;
+        let isGlobal = false;
+        let meta = {};
 
-        const isGlobalClaude = installedClaude.has(originalName);
-        const isProjClaude = installedClaudeProject.has(originalName);
-        const isInstalledClaude = isGlobalClaude || isProjClaude;
+        if (s) {
+            const status = getSkillInstallStatus(s);
+            isInstalled = status.isInstalled;
+            isProj = status.isProj;
+            isGlobal = status.isGlobal;
+            meta = installedMeta[uniqueKey] || {};
+        }
 
-        const isInstalled = activeSystem === 'gemini' ? isInstalledGemini : isInstalledClaude;
-        const isProj = activeSystem === 'gemini' ? isProjGemini : isProjClaude;
-        const isGlobal = activeSystem === 'gemini' ? isGlobalGemini : isGlobalClaude;
-
-        const meta = installedMeta[originalName] || {};
         const skillVersion = card.getAttribute('data-version');
         const hasUpdate = meta.version && meta.version !== skillVersion;
         const needsUpdate = isInstalled && hasUpdate;
@@ -887,7 +918,7 @@ async function handleSkillAction(name, path, repo_name, btn, action) {
         
         btn.textContent = 'Odinstalowywanie...';
         try {
-            let url = `/api/uninstall?name=${encodeURIComponent(name)}&targets=${activeSystem}`;
+            let url = `/api/uninstall?name=${encodeURIComponent(name)}&path=${encodeURIComponent(path)}&repo_name=${encodeURIComponent(repo_name)}&targets=${activeSystem}`;
             if (targetProjPath) {
                 url += `&project_path=${encodeURIComponent(targetProjPath)}`;
             }
@@ -1628,6 +1659,19 @@ async function setProjectPathManual(path) {
         init();
     } else {
         await showCustomAlert("Błąd ścieżki", valData.reason || "Niepoprawna ścieżka", "error");
+    }
+}
+
+function toggleCardHelp() {
+    const content = document.getElementById('help-bar-content');
+    const icon = document.getElementById('help-toggle-icon');
+    if (!content) return;
+    if (content.style.display === 'none' || !content.style.display) {
+        content.style.display = 'block';
+        if (icon) icon.style.transform = 'rotate(180deg)';
+    } else {
+        content.style.display = 'none';
+        if (icon) icon.style.transform = 'rotate(0deg)';
     }
 }
 

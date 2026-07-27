@@ -1,6 +1,7 @@
 import os
 import datetime
 import json
+import subprocess
 import uvicorn
 from fastapi import FastAPI, Query, HTTPException
 from fastapi.responses import FileResponse, HTMLResponse
@@ -16,11 +17,6 @@ from backend.skills import (
     load_skills, get_installed_skills, install_skill, uninstall_skill,
     get_installed_metadata, read_installed_skill_content, save_installed_skill_content
 )
-
-class SkillSaveRequest(BaseModel):
-    name: str
-    content: str
-    project_path: Optional[str] = None
 
 app = FastAPI(title="Antigravity Skills Manager")
 
@@ -75,10 +71,12 @@ def api_post_install_skill(
 def api_post_uninstall_skill(
     name: str = Query(...), 
     targets: str = Query("gemini,claude"),
-    project_path: str = Query(None)
+    project_path: str = Query(None),
+    path: str = Query(None),
+    repo_name: str = Query(None)
 ):
     try:
-        uninstall_skill(name, targets, project_path)
+        uninstall_skill(name, targets, project_path, path, repo_name)
         return {"status": "success", "message": f"Skill '{name}' uninstalled successfully from selected targets."}
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
@@ -96,42 +94,13 @@ def api_validate_project_path(path: str = Query(...)):
 def api_select_project_folder():
     try:
         import sys
-        selected_path = None
-        
-        # 1. Try PowerShell script
-        ps_script = os.path.join(BASE_DIR, "backend", "select_folder.ps1")
-        if os.path.exists(ps_script):
-            res = subprocess.run(
-                ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", ps_script],
-                capture_output=True, text=True, encoding="utf-8"
-            )
-            selected_path = res.stdout.strip()
-
-        # 2. Try VBScript fallback
-        if not selected_path:
-            vbs_script = os.path.join(BASE_DIR, "backend", "select_folder.vbs")
-            if os.path.exists(vbs_script):
-                res = subprocess.run(
-                    ["cscript", "//nologo", vbs_script],
-                    capture_output=True, text=True, encoding="utf-8"
-                )
-                selected_path = res.stdout.strip()
-
-        # 3. Try Python fallback
-        if not selected_path:
-            py_script = os.path.join(BASE_DIR, "backend", "select_folder.py")
-            if os.path.exists(py_script):
-                res = subprocess.run(
-                    [sys.executable, py_script],
-                    capture_output=True, text=True, encoding="utf-8"
-                )
-                selected_path = res.stdout.strip()
+        script_path = os.path.join(BASE_DIR, "backend", "select_folder.py")
+        res = subprocess.run([sys.executable, script_path], capture_output=True, text=True, encoding="utf-8")
+        selected_path = res.stdout.strip()
 
         if selected_path and os.path.exists(selected_path) and os.path.isdir(selected_path):
-            abs_path = os.path.abspath(selected_path)
-            return {"status": "success", "path": abs_path}
-        else:
-            return {"status": "cancelled", "path": None}
+            return {"status": "success", "path": os.path.abspath(selected_path)}
+        return {"status": "cancelled", "path": None}
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 
@@ -214,8 +183,8 @@ def api_post_update_repository(name: str = Query(...)):
         raise HTTPException(status_code=500, detail=str(e))
 
 @app.get("/api/installed-meta")
-def api_get_meta():
-    return get_installed_metadata()
+def api_get_meta(project_path: Optional[str] = Query(None)):
+    return get_installed_metadata(project_path)
 
 class SkillSaveRequest(BaseModel):
     name: str

@@ -17,6 +17,7 @@ from backend.skills import (
     load_skills, get_installed_skills, install_skill, uninstall_skill,
     get_installed_metadata, read_installed_skill_content, save_installed_skill_content
 )
+from backend.select_folder import pick_folder
 
 app = FastAPI(title="Antigravity Skills Manager")
 
@@ -93,11 +94,7 @@ def api_validate_project_path(path: str = Query(...)):
 @app.post("/api/select_project_folder")
 def api_select_project_folder():
     try:
-        import sys
-        script_path = os.path.join(BASE_DIR, "backend", "select_folder.py")
-        res = subprocess.run([sys.executable, script_path], capture_output=True, text=True, encoding="utf-8")
-        selected_path = res.stdout.strip()
-
+        selected_path = pick_folder()
         if selected_path and os.path.exists(selected_path) and os.path.isdir(selected_path):
             return {"status": "success", "path": os.path.abspath(selected_path)}
         return {"status": "cancelled", "path": None}

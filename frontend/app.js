@@ -1578,9 +1578,7 @@ async function browseProjectFolder() {
         btn.disabled = true;
     }
     
-    let pathSelected = false;
     try {
-        // Try backend API first (PowerShell / VBScript / Python dialog)
         const res = await fetch('/api/select_project_folder', { method: 'POST' });
         const data = await res.json();
         
@@ -1591,60 +1589,26 @@ async function browseProjectFolder() {
             localStorage.setItem('catalog_projectPath', projectPath);
             await showCustomAlert("Wybrano projekt", `Aktywny projekt lokalny: ${projectPath}`, "success");
             init();
-            pathSelected = true;
         } else if (data.status === 'cancelled') {
-            pathSelected = true;
-        }
-    } catch (e) {
-        console.warn("Backend folder selector failed, using HTML5/Prompt fallback:", e);
-    } finally {
-        if (btn) {
-            btn.innerHTML = originalText;
-            btn.disabled = false;
-        }
-    }
-
-    if (!pathSelected) {
-        const folderInput = document.getElementById('folder-picker-input');
-        if (folderInput) {
-            folderInput.value = '';
-            folderInput.click();
+            // User cancelled folder selection cleanly
         } else {
             const manualPath = prompt("Podaj pełną ścieżkę do folderu projektu (np. C:\\projekty\\moj-projekt):", projectPath || '');
             if (manualPath && manualPath.trim()) {
                 setProjectPathManual(manualPath.trim());
             }
         }
+    } catch (e) {
+        console.warn("Backend folder selector failed:", e);
+        const manualPath = prompt("Podaj pełną ścieżkę do folderu projektu (np. C:\\projekty\\moj-projekt):", projectPath || '');
+        if (manualPath && manualPath.trim()) {
+            setProjectPathManual(manualPath.trim());
+        }
+    } finally {
+        if (btn) {
+            btn.innerHTML = originalText;
+            btn.disabled = false;
+        }
     }
-}
-
-// Handle HTML5 folder picker selection
-const folderInput = document.getElementById('folder-picker-input');
-if (folderInput) {
-    folderInput.addEventListener('change', async (e) => {
-        const files = e.target.files;
-        if (!files || files.length === 0) return;
-        
-        let path = '';
-        if (files[0].path) {
-            const fullFilePath = files[0].path;
-            const relPath = files[0].webkitRelativePath;
-            if (relPath && fullFilePath.endsWith(relPath.replace(/\//g, '\\'))) {
-                path = fullFilePath.substring(0, fullFilePath.length - relPath.length).replace(/[\\\/]$/, '');
-            } else {
-                path = fullFilePath.substring(0, fullFilePath.lastIndexOf('\\'));
-            }
-        }
-
-        if (!path) {
-            const manualPath = prompt("Wybieranie zakończone. Podaj pełną bezwzględną ścieżkę do tego folderu (np. C:\\projekty\\moj-projekt):", "");
-            if (manualPath && manualPath.trim()) path = manualPath.trim();
-        }
-
-        if (path) {
-            setProjectPathManual(path);
-        }
-    });
 }
 
 async function setProjectPathManual(path) {

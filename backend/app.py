@@ -2,11 +2,14 @@ import os
 import datetime
 import json
 import subprocess
+import logging
 import uvicorn
 from fastapi import FastAPI, Query, HTTPException
 from fastapi.responses import FileResponse, HTMLResponse
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
+
+logger = logging.getLogger(__name__)
 
 from pydantic import BaseModel
 from typing import Optional
@@ -91,12 +94,45 @@ def api_validate_project_path(path: str = Query(...)):
     else:
         return {"valid": False, "reason": "Folder nie istnieje lub nie jest katalogiem."}
 
+def select_folder_native():
+    try:
+        import tkinter as tk
+        from tkinter import filedialog
+        root = tk.Tk()
+        root.withdraw()
+        root.attributes("-topmost", True)
+        path = filedialog.askdirectory(title="Wybierz folder projektu lokalnego")
+        root.destroy()
+        if path and os.path.exists(path) and os.path.isdir(path):
+            return os.path.abspath(path)
+    except Exception as e:
+        logger.warning("Tkinter folder picker error: %s", e)
+
+    try:
+        ps_code = (
+            "[System.Reflection.Assembly]::LoadWithPartialName('System.Windows.Forms') | Out-Null; "
+            "$f = New-Object System.Windows.Forms.FolderBrowserDialog; "
+            "$f.Description = 'Wybierz folder projektu'; "
+            "if ($f.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) { "
+            "  [Console]::WriteLine($f.SelectedPath) "
+            "}"
+        )
+        cmd = ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", ps_code]
+        res = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8")
+        out = res.stdout.strip()
+        if out and os.path.exists(out) and os.path.isdir(out):
+            return os.path.abspath(out)
+    except Exception as e:
+        logger.warning("PowerShell folder picker error: %s", e)
+
+    return None
+
 @app.post("/api/select_project_folder")
 def api_select_project_folder():
     try:
-        selected_path = pick_folder()
-        if selected_path and os.path.exists(selected_path) and os.path.isdir(selected_path):
-            return {"status": "success", "path": os.path.abspath(selected_path)}
+        selected_path = select_folder_native()
+        if selected_path:
+            return {"status": "success", "path": selected_path}
         return {"status": "cancelled", "path": None}
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))

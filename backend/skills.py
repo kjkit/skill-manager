@@ -5,6 +5,7 @@ import datetime
 import subprocess
 import logging
 import difflib
+import threading
 from pathlib import Path
 from backend.config import BASE_DIR, REPO_PATH, CLI_PATH, CLAUDE_PATH, VERSIONS_CACHE_PATH, safe_remove, get_high_level_group, get_skill_categories
 from backend.repositories import get_repositories
@@ -140,7 +141,20 @@ def scan_repo_skills(repo_path, repo_name):
             })
     return skills
 
-def load_skills():
+_SKILLS_CACHE = None
+_SKILLS_CACHE_LOCK = threading.Lock()
+
+def invalidate_skills_cache():
+    global _SKILLS_CACHE
+    with _SKILLS_CACHE_LOCK:
+        _SKILLS_CACHE = None
+
+def load_skills(force_reload=False):
+    global _SKILLS_CACHE
+    with _SKILLS_CACHE_LOCK:
+        if _SKILLS_CACHE is not None and not force_reload:
+            return _SKILLS_CACHE
+
     all_skills = []
     repos = get_repositories()
     
@@ -216,6 +230,9 @@ def load_skills():
                 json.dump(versions_cache, f, indent=2, ensure_ascii=False)
         except Exception:
             pass
+
+    with _SKILLS_CACHE_LOCK:
+        _SKILLS_CACHE = all_skills
             
     return all_skills
 
@@ -360,6 +377,14 @@ def install_skill(name, path, repo_name, targets, project_path=None):
 
     repo_new_content = get_skill_md_text(src)
 
+    def _async_adapt(dest_path, skill_name, target_sys):
+        try:
+            hooks_config = adapt_skill_via_cli(dest_path, skill_name, target=target_sys)
+            if hooks_config:
+                register_hooks(skill_name, target_sys, hooks_config)
+        except Exception as e:
+            logger.warning("Background AI adaptation error for %s (%s): %s", skill_name, target_sys, e)
+
     if "gemini" in target_list:
         os.makedirs(os.path.dirname(dest_skills), exist_ok=True)
         if os.path.exists(dest_skills):
@@ -371,10 +396,8 @@ def install_skill(name, path, repo_name, targets, project_path=None):
             target_md = os.path.join(dest_skills, "SKILL.md")
             Path(target_md).write_text(merged_text, encoding="utf-8")
         
-        # Run AI adaptation and register hooks
-        hooks_config = adapt_skill_via_cli(dest_skills, name, target="gemini")
-        if hooks_config:
-            register_hooks(name, "gemini", hooks_config)
+        # Run AI adaptation asynchronously in background thread for instant response
+        threading.Thread(target=_async_adapt, args=(dest_skills, name, "gemini"), daemon=True).start()
         
     if "claude" in target_list:
         os.makedirs(os.path.dirname(dest_claude), exist_ok=True)
@@ -387,10 +410,8 @@ def install_skill(name, path, repo_name, targets, project_path=None):
             target_md = os.path.join(dest_claude, "SKILL.md")
             Path(target_md).write_text(merged_text, encoding="utf-8")
         
-        # Run AI adaptation and register hooks
-        hooks_config = adapt_skill_via_cli(dest_claude, name, target="claude")
-        if hooks_config:
-            register_hooks(name, "claude", hooks_config)
+        # Run AI adaptation asynchronously in background thread for instant response
+        threading.Thread(target=_async_adapt, args=(dest_claude, name, "claude"), daemon=True).start()
         
     # Save version metadata
     version = "unknown"
@@ -405,18 +426,10 @@ def install_skill(name, path, repo_name, targets, project_path=None):
             
     if version == "unknown":
         try:
-            res = subprocess.run(
-                ["git", "log", "-1", "--format=%h", "--", path],
-                cwd=repo_path, capture_output=True, text=True, check=True
-            )
-            if res.stdout.strip():
-                version = res.stdout.strip()
+            mtime = os.path.getmtime(src)
+            version = datetime.date.fromtimestamp(mtime).strftime("%Y-%m-%d")
         except Exception:
-            try:
-                mtime = os.path.getmtime(src)
-                version = datetime.date.fromtimestamp(mtime).strftime("%Y-%m-%d")
-            except Exception:
-                version = "1.0.0"
+            version = "1.0.0"
                 
     existing_targets = existing_entry.get("targets", [])
     combined_targets = list(set(existing_targets + target_list))

@@ -25,17 +25,17 @@ let installedGeminiProjectKeys = new Set();
 let installedClaudeProjectKeys = new Set();
 let skillNameCounts = {};
 let skillsByUniqueKey = {};
+let isSkillEditorDirty = false;
 
 function getSkillInstallStatus(s) {
     const uniqueKey = `${s.repo_name}:${s.path}`;
-    const nameCount = skillNameCounts[s.name] || 1;
 
-    const isGlobalGemini = installedGeminiKeys.has(uniqueKey) || (nameCount === 1 && installedGemini.has(s.name));
-    const isProjGemini = installedGeminiProjectKeys.has(uniqueKey) || (nameCount === 1 && installedGeminiProject.has(s.name));
+    const isGlobalGemini = installedGeminiKeys.has(uniqueKey) || installedGemini.has(s.name);
+    const isProjGemini = installedGeminiProjectKeys.has(uniqueKey) || installedGeminiProject.has(s.name);
     const isInstalledGemini = isGlobalGemini || isProjGemini;
 
-    const isGlobalClaude = installedClaudeKeys.has(uniqueKey) || (nameCount === 1 && installedClaude.has(s.name));
-    const isProjClaude = installedClaudeProjectKeys.has(uniqueKey) || (nameCount === 1 && installedClaudeProject.has(s.name));
+    const isGlobalClaude = installedClaudeKeys.has(uniqueKey) || installedClaude.has(s.name);
+    const isProjClaude = installedClaudeProjectKeys.has(uniqueKey) || installedClaudeProject.has(s.name);
     const isInstalledClaude = isGlobalClaude || isProjClaude;
 
     const isInstalled = activeSystem === 'gemini' ? isInstalledGemini : isInstalledClaude;
@@ -279,9 +279,13 @@ async function init() {
         installedGeminiProjectKeys = new Set(installedData.gemini_project_keys || []);
         installedClaudeProjectKeys = new Set(installedData.claude_project_keys || []);
         
-        // Update project status indicator dot/text in UI
+        // Update project status indicator dot/text & clear button in UI
         const dot = document.getElementById('project-status-dot');
         const text = document.getElementById('project-status-text');
+        const clearBtn = document.getElementById('clear-project-btn');
+        if (clearBtn) {
+            clearBtn.style.display = projectPath ? 'inline-flex' : 'none';
+        }
         if (dot && text) {
             if (projectPath) {
                 dot.style.backgroundColor = '#10b981'; // green
@@ -709,6 +713,17 @@ function updateStatusFilterCounts() {
     const btnVulnerable = document.querySelector('#status-tabs-container .status-btn[data-status="vulnerable"]');
     const btnClean = document.querySelector('#status-tabs-container .status-btn[data-status="clean"]');
 
+    if (!projectPath && (currentStatusFilter === 'installed-project' || currentStatusFilter === 'installed-global')) {
+        currentStatusFilter = 'all';
+        localStorage.setItem('catalog_currentStatusFilter', 'all');
+        document.querySelectorAll('#status-tabs-container .status-btn').forEach(b => {
+            b.classList.toggle('active', b.getAttribute('data-status') === 'all');
+        });
+    }
+
+    if (btnInstalledProj) btnInstalledProj.style.display = projectPath ? 'inline-flex' : 'none';
+    if (btnInstalledGlobal) btnInstalledGlobal.style.display = projectPath ? 'inline-flex' : 'none';
+
     if (btnAll) btnAll.innerHTML = `Wszystkie (${filteredRepoSkills.length})`;
     if (btnInstalled) btnInstalled.innerHTML = `<span style="display: inline-block; width: 8px; height: 8px; background: #10b981; border-radius: 50%; margin-right: 6px;"></span>Zainstalowane (${installedCount})`;
     if (btnInstalledProj) btnInstalledProj.innerHTML = `<span style="display: inline-block; width: 8px; height: 8px; background: #3b82f6; border-radius: 50%; margin-right: 6px;"></span>W projekcie (${installedProjectCount})`;
@@ -969,8 +984,8 @@ async function handleSkillAction(name, path, repo_name, btn, action) {
                 btn.className = 'action-btn success';
                 btn.textContent = btn.classList.contains('update-btn') ? 'Zaktualizowano!' : 'Zainstalowano!';
                 
-                await showCustomAlert('Sukces', `Pomyślnie zainstalowano umiejętność '${name}' ${targetProjPath ? 'w projekcie' : 'globalnie'}.`, 'success');
                 init();
+                await showCustomAlert('Sukces', `Pomyślnie zainstalowano umiejętność '${name}' ${targetProjPath ? 'w projekcie' : 'globalnie'}.`, 'success');
             } else {
                 throw new Error(data.detail || "Nieznany błąd");
             }
@@ -1479,28 +1494,43 @@ async function openSkillEditorModal(skillName, skillPath = '', repoName = '') {
         
         if (res.ok) {
             textarea.value = data.content || '';
+            isSkillEditorDirty = false;
             pathEl.textContent = `Ścieżka: ${data.path || 'SKILL.md'}`;
             charCount.textContent = `${textarea.value.length} znaków`;
             textarea.disabled = false;
             saveBtn.disabled = false;
+            textarea.oninput = () => {
+                isSkillEditorDirty = true;
+                charCount.textContent = `${textarea.value.length} znaków`;
+            };
             textarea.focus();
             textarea.scrollTop = 0;
             textarea.setSelectionRange(0, 0);
         } else {
             await showCustomAlert("Błąd", "Nie udało się pobrać treści skilla: " + data.detail, "error");
-            closeSkillEditorModal();
+            closeSkillEditorModal(true);
         }
     } catch (e) {
         await showCustomAlert("Błąd", "Błąd połączenia: " + e.message, "error");
-        closeSkillEditorModal();
+        closeSkillEditorModal(true);
     }
 }
 
-function closeSkillEditorModal() {
+async function closeSkillEditorModal(force = false) {
+    if (force !== true && isSkillEditorDirty) {
+        const confirmed = await showCustomConfirm(
+            "Niezapisane zmiany",
+            "Wprowadzono modyfikacje w treści skilla. Czy na pewno chcesz zamknąć bez zapisywania?",
+            "Zamknij bez zapisu",
+            "Wróć do edycji"
+        );
+        if (!confirmed) return;
+    }
     const modal = document.getElementById('skill-editor-modal');
     modal.classList.remove('active');
     document.body.classList.remove('modal-open');
     currentEditingSkillData = null;
+    isSkillEditorDirty = false;
 }
 
 async function saveSkillContent() {
@@ -1529,6 +1559,7 @@ async function saveSkillContent() {
         const data = await res.json();
         
         if (res.ok) {
+            isSkillEditorDirty = false;
             saveBtn.innerHTML = '✅ Zapisano!';
             saveBtn.style.background = '#10b981';
             setTimeout(() => {
@@ -1612,6 +1643,10 @@ async function browseProjectFolder() {
 }
 
 async function setProjectPathManual(path) {
+    if (!path) {
+        await clearProjectPath();
+        return;
+    }
     const valRes = await fetch(`/api/validate_project_path?path=${encodeURIComponent(path)}`);
     const valData = await valRes.json();
     if (valData.valid) {
@@ -1626,6 +1661,31 @@ async function setProjectPathManual(path) {
     }
 }
 
+async function clearProjectPath() {
+    projectPath = '';
+    const input = document.getElementById('project-path-input');
+    if (input) input.value = '';
+    localStorage.removeItem('catalog_projectPath');
+    await showCustomAlert("Kontekst globalny", "Wyczyszczono ścieżkę projektu. Aktywowano kontekst instalacji globalnej.", "info");
+    init();
+}
+
+// Enter key listener on project path input
+const projectPathInput = document.getElementById('project-path-input');
+if (projectPathInput) {
+    projectPathInput.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') {
+            e.preventDefault();
+            const val = projectPathInput.value.trim();
+            if (val) {
+                setProjectPathManual(val);
+            } else {
+                clearProjectPath();
+            }
+        }
+    });
+}
+
 function toggleCardHelp() {
     const content = document.getElementById('help-bar-content');
     const icon = document.getElementById('help-toggle-icon');
@@ -1638,6 +1698,40 @@ function toggleCardHelp() {
         if (icon) icon.style.transform = 'rotate(0deg)';
     }
 }
+
+// Global Keyboard Shortcuts (/ for search focus, Esc for exit/clear)
+document.addEventListener('keydown', (e) => {
+    const tag = document.activeElement ? document.activeElement.tagName.toLowerCase() : '';
+    const isInput = tag === 'input' || tag === 'textarea' || document.activeElement.isContentEditable;
+
+    if (e.key === '/' && !isInput) {
+        e.preventDefault();
+        if (searchInput && !searchInput.disabled) {
+            searchInput.focus();
+            searchInput.select();
+        }
+    } else if (e.key === 'Escape') {
+        const editorModal = document.getElementById('skill-editor-modal');
+        const repoModal = document.getElementById('repo-modal');
+        const vulnModal = document.getElementById('vulnerability-modal');
+
+        if (editorModal && editorModal.classList.contains('active')) {
+            closeSkillEditorModal();
+        } else if (repoModal && repoModal.classList.contains('active')) {
+            toggleRepoModal();
+        } else if (vulnModal && vulnModal.classList.contains('active')) {
+            closeVulnerabilityModal();
+        } else if (searchInput && searchInput.value) {
+            searchInput.value = '';
+            searchQuery = '';
+            localStorage.removeItem('catalog_searchQuery');
+            const clearBtn = document.getElementById('search-clear-btn');
+            if (clearBtn) clearBtn.style.display = 'none';
+            filterSkills();
+            searchInput.blur();
+        }
+    }
+});
 
 // Start
 init();

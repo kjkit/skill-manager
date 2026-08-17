@@ -2,7 +2,10 @@ import os
 import shutil
 import stat
 import sys
+import subprocess
 from pathlib import Path
+
+CREATE_NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000) if sys.platform == "win32" else 0
 
 def get_resource_path(relative_path: str) -> str:
     if hasattr(sys, "_MEIPASS"):

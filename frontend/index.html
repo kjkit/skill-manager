@@ -6,7 +6,7 @@
     <title>Katalog Wszystkich Umiejętności - Antigravity Manager</title>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700;800&family=Plus+Jakarta+Sans:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="/static/styles.css?v=3">
     <link rel="icon" type="image/png" href="/static/icon-192.png">
 </head>
@@ -21,15 +21,15 @@
                 </div>
             </div>
             <div class="header-right-actions">
-                <div class="system-switcher-tabs">
-                    <button class="system-header-btn active" id="sys-btn-gemini" onclick="selectSystem('gemini')">
+                <div class="system-switcher-tabs" role="tablist" aria-label="Wybór systemu docelowego">
+                    <button class="system-header-btn active" id="sys-btn-gemini" role="tab" aria-selected="true" onclick="selectSystem('gemini')">
                         ANTIGRAVITY
                     </button>
-                    <button class="system-header-btn" id="sys-btn-claude" onclick="selectSystem('claude')">
+                    <button class="system-header-btn" id="sys-btn-claude" role="tab" aria-selected="false" onclick="selectSystem('claude')">
                         CLAUDE AI
                     </button>
                 </div>
-                <button class="repo-manager-btn" onclick="toggleRepoModal()" title="Zarządzaj repozytoriami skilli">
+                <button class="repo-manager-btn" onclick="toggleRepoModal()" title="Zarządzaj repozytoriami skilli" aria-label="Zarządzaj repozytoriami skilli">
                     📁 Repozytoria
                 </button>
             </div>
@@ -50,6 +50,9 @@
             <button id="browse-project-btn" onclick="browseProjectFolder()">
                 📂 Wybierz folder
             </button>
+            <button id="clear-project-btn" class="clear-project-btn" onclick="clearProjectPath()" title="Wyczyść ścieżkę i przełącz na kontekst globalny" style="display: none;">
+                ❌ Wyczyść
+            </button>
             <div class="project-status-badge">
                 <span id="project-status-dot" class="status-dot"></span>
                 <span id="project-status-text">Instalacja globalna</span>
@@ -60,8 +63,8 @@
             <div class="search-and-counter-row">
                 <div class="search-container">
                     <svg class="search-icon" xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>
-                    <input type="text" class="search-input" id="search-bar" placeholder="Wyszukaj umiejętność po nazwie, opisie lub tagach..." disabled>
-                    <button class="search-clear-btn" id="search-clear-btn" title="Wyczyść wyszukiwanie">
+                    <input type="text" class="search-input" id="search-bar" placeholder="Wyszukaj umiejętność po nazwie, opisie lub tagach... (Naciśnij '/' aby szukać)" disabled>
+                    <button class="search-clear-btn" id="search-clear-btn" title="Wyczyść wyszukiwanie" aria-label="Wyczyść wyszukiwanie">
                         <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
                     </button>
                 </div>
@@ -71,37 +74,37 @@
                 </div>
             </div>
 
-            <div class="status-tabs" id="status-tabs-container">
+            <div class="status-tabs" id="status-tabs-container" role="tablist" aria-label="Filtry statusu instalacji skilli">
                 <span class="filter-label">Status:</span>
-                <button class="status-btn active" data-status="all">Wszystkie</button>
-                <button class="status-btn" data-status="installed">
-                    <span class="dot green"></span>Zainstalowane
+                <button class="status-btn active" role="tab" aria-selected="true" data-status="all">Wszystkie</button>
+                <button class="status-btn" role="tab" aria-selected="false" data-status="installed">
+                    <span class="dot green" aria-hidden="true"></span>Zainstalowane
                 </button>
-                <button class="status-btn" data-status="installed-project">
-                    <span class="dot blue"></span>W projekcie
+                <button class="status-btn" role="tab" aria-selected="false" data-status="installed-project">
+                    <span class="dot blue" aria-hidden="true"></span>W projekcie
                 </button>
-                <button class="status-btn" data-status="installed-global">
-                    <span class="dot purple"></span>Globalnie
+                <button class="status-btn" role="tab" aria-selected="false" data-status="installed-global">
+                    <span class="dot purple" aria-hidden="true"></span>Globalnie
                 </button>
-                <button class="status-btn" data-status="not-installed">
-                    <span class="dot gray"></span>Niezainstalowane
+                <button class="status-btn" role="tab" aria-selected="false" data-status="not-installed">
+                    <span class="dot gray" aria-hidden="true"></span>Niezainstalowane
                 </button>
-                <button class="status-btn" data-status="to-update">
-                    <span class="dot amber"></span>Do aktualizacji
+                <button class="status-btn" role="tab" aria-selected="false" data-status="to-update">
+                    <span class="dot amber" aria-hidden="true"></span>Do aktualizacji
                 </button>
-                <button class="status-btn" data-status="vulnerable">
-                    <span class="dot red"></span>Podatności!
+                <button class="status-btn" role="tab" aria-selected="false" data-status="vulnerable">
+                    <span class="dot red" aria-hidden="true"></span>Podatności!
                 </button>
-                <button class="status-btn" data-status="clean">
-                    <span class="dot green"></span>Bezpieczne
+                <button class="status-btn" role="tab" aria-selected="false" data-status="clean">
+                    <span class="dot green" aria-hidden="true"></span>Bezpieczne
                 </button>
             </div>
 
-            <div class="filter-tabs" id="filter-tabs-container">
+            <div class="filter-tabs" id="filter-tabs-container" role="tablist" aria-label="Filtry kategorii skilli">
                 <!-- Filter buttons rendered dynamically -->
             </div>
 
-            <div class="status-tabs repo-tabs" id="repo-filter-tabs-container">
+            <div class="status-tabs repo-tabs" id="repo-filter-tabs-container" role="tablist" aria-label="Filtry repozytoriów skilli">
                 <span class="filter-label">Repozytorium:</span>
                 <!-- Repo filter buttons rendered dynamically -->
             </div>
@@ -177,7 +180,7 @@
         <div class="modal-content">
             <div class="modal-header">
                 <h2>📁 Zarządzaj Repozytoriami Umiejętności</h2>
-                <button class="modal-close" onclick="toggleRepoModal()">&times;</button>
+                <button class="modal-close" onclick="toggleRepoModal()" aria-label="Zamknij okno modalne">&times;</button>
             </div>
                 <div>
                     <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px;">
@@ -233,7 +236,7 @@
                 <h2 style="color: #ef4444; display: flex; align-items: center; gap: 8px;">
                     ⚠️ Wykryte podatności bezpieczeństwa
                 </h2>
-                <button class="modal-close" onclick="closeVulnerabilityModal()">&times;</button>
+                <button class="modal-close" onclick="closeVulnerabilityModal()" aria-label="Zamknij okno modalne">&times;</button>
             </div>
             <div class="modal-body" style="padding-top: 10px;">
                 <p style="font-size: 0.9rem; color: var(--text-secondary); margin-bottom: 20px;">
@@ -253,7 +256,7 @@
                 <h2 style="display: flex; align-items: center; gap: 8px;">
                     📝 Edycja Skilla: <span id="editor-skill-name" style="color: var(--primary-color);"></span>
                 </h2>
-                <button class="modal-close" onclick="closeSkillEditorModal()">&times;</button>
+                <button class="modal-close" onclick="closeSkillEditorModal()" aria-label="Zamknij okno modalne">&times;</button>
             </div>
             <div class="modal-body" style="flex: 1; display: flex; flex-direction: column; gap: 12px; overflow: hidden; padding: 20px;">
                 <div style="display: flex; justify-content: space-between; align-items: center; font-size: 0.8rem; color: var(--text-secondary);">

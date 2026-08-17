@@ -34,3 +34,4 @@ cloned_repos/
 # Local agent metadata
 .agents/
 .claude/
+.impeccable

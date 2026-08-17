@@ -7,11 +7,11 @@ import urllib.request
 import zipfile
 import io
 import shutil
-from backend.config import BASE_DIR, REPO_PATH, REPOS_CONFIG_PATH, REPOS_DIR, VERSIONS_CACHE_PATH, safe_remove
+from backend.config import BASE_DIR, REPO_PATH, REPOS_CONFIG_PATH, REPOS_DIR, VERSIONS_CACHE_PATH, CREATE_NO_WINDOW, safe_remove
 
 def is_git_available():
     try:
-        res = subprocess.run(["git", "--version"], capture_output=True, text=True)
+        res = subprocess.run(["git", "--version"], capture_output=True, text=True, creationflags=CREATE_NO_WINDOW)
         return res.returncode == 0
     except Exception:
         return False
@@ -185,7 +185,8 @@ def run_snyk_scan(repo_path):
             text=True,
             encoding="utf-8",
             env=env,
-            timeout=120
+            timeout=120,
+            creationflags=CREATE_NO_WINDOW
         )
         with open(log_path, "w", encoding="utf-8") as f:
             f.write(f"--- SNYK AGENT SCAN LOG ({datetime.datetime.now().strftime('%Y-%m-%d %H:%M:%S')}) ---\n")
@@ -341,7 +342,7 @@ def add_repository(url, name=None):
     cloned_ok = False
     if is_git_available():
         try:
-            res = subprocess.run(["git", "clone", url, repo_dest], capture_output=True, text=True)
+            res = subprocess.run(["git", "clone", url, repo_dest], capture_output=True, text=True, creationflags=CREATE_NO_WINDOW)
             if res.returncode == 0:
                 cloned_ok = True
         except Exception:
@@ -419,7 +420,7 @@ def update_repository(name):
                 if os.path.exists(repo_path) and not os.path.exists(git_dir):
                     safe_remove(repo_path)
                     
-                res = subprocess.run(["git", "clone", repo_url, repo_path], capture_output=True, text=True)
+                res = subprocess.run(["git", "clone", repo_url, repo_path], capture_output=True, text=True, creationflags=CREATE_NO_WINDOW)
                 if res.returncode == 0:
                     output_msg = f"Repozytorium '{name}' zostało pomyślnie pobrane (git clone)."
                 else:
@@ -428,7 +429,7 @@ def update_repository(name):
                 use_git = False
         else:
             try:
-                res = subprocess.run(["git", "pull"], cwd=repo_path, capture_output=True, text=True, check=True)
+                res = subprocess.run(["git", "pull"], cwd=repo_path, capture_output=True, text=True, check=True, creationflags=CREATE_NO_WINDOW)
                 output_msg = res.stdout.strip()
             except Exception:
                 use_git = False

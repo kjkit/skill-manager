@@ -3,7 +3,7 @@ import json
 import re
 import shutil
 import subprocess
-from backend.config import CLI_PATH, CLAUDE_PATH
+from backend.config import CLI_PATH, CLAUDE_PATH, CREATE_NO_WINDOW
 
 def get_cli_engine():
     """Detects which CLI engine is available locally (agy has priority, then claude)."""
@@ -135,7 +135,8 @@ Oto treść oryginalnego SKILL.md:
             capture_output=True,
             text=True,
             encoding="utf-8",
-            timeout=60
+            timeout=60,
+            creationflags=CREATE_NO_WINDOW
         )
         if res.returncode != 0:
             print(f"CLI engine returned non-zero code {res.returncode}: {res.stderr}")

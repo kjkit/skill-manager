@@ -21,6 +21,10 @@
                 </div>
             </div>
             <div class="header-right-actions">
+                <div id="network-status-badge" class="network-status-badge" title="Połączono z siecią">
+                    <span class="net-dot"></span>
+                    <span class="net-text">Online</span>
+                </div>
                 <div class="system-switcher-tabs" role="tablist" aria-label="Wybór systemu docelowego">
                     <button class="system-header-btn active" id="sys-btn-gemini" role="tab" aria-selected="true" onclick="selectSystem('gemini')">
                         ANTIGRAVITY
@@ -47,11 +51,13 @@
                 <span>Projekt lokalny:</span>
             </div>
             <input type="text" id="project-path-input" placeholder="Wklej ścieżkę do projektu lub kliknij Wybierz folder...">
-            <button id="browse-project-btn" onclick="browseProjectFolder()">
-                📂 Wybierz folder
+            <button id="browse-project-btn" onclick="browseProjectFolder()" title="Wybierz lokalny katalog projektu">
+                <svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"></path></svg>
+                <span>Wybierz folder</span>
             </button>
             <button id="clear-project-btn" class="clear-project-btn" onclick="clearProjectPath()" title="Wyczyść ścieżkę i przełącz na kontekst globalny" style="display: none;">
-                ❌ Wyczyść
+                <svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
+                <span>Wyczyść</span>
             </button>
             <div class="project-status-badge">
                 <span id="project-status-dot" class="status-dot"></span>
@@ -156,12 +162,24 @@
                         <span class="help-pill sec-clean">✅ Bezpieczny</span> / <span class="help-pill sec-vuln">⚠️ Podatności</span>
                         <span class="help-desc">Status weryfikacji bezpieczeństwa kodu skilla</span>
                     </div>
+                    <div class="help-item">
+                        <span class="help-pill" style="color: #fbbf24; background: rgba(251, 191, 36, 0.1); border-color: rgba(251, 191, 36, 0.3);">⭐ Gwiazdki GitHub</span>
+                        <span class="help-desc">Liczba gwiazdek repozytorium źródłowego na GitHubie</span>
+                    </div>
                 </div>
             </div>
         </div>
 
         <div class="skills-grid" id="skills-container">
             <!-- Skill cards rendered dynamically -->
+        </div>
+
+        <div class="load-more-container" id="load-more-container" style="display: none;">
+            <button class="load-more-btn" id="load-more-btn" onclick="renderNextSkillsChunk(false)">
+                <span>Wczytaj więcej umiejętności</span>
+                <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"></polyline></svg>
+            </button>
+            <span class="load-more-info" id="load-more-info">Wyświetlono 0 z 0</span>
         </div>
 
         <div class="loading-screen" id="loading-spinner">
@@ -259,11 +277,25 @@
                 <button class="modal-close" onclick="closeSkillEditorModal()" aria-label="Zamknij okno modalne">&times;</button>
             </div>
             <div class="modal-body" style="flex: 1; display: flex; flex-direction: column; gap: 12px; overflow: hidden; padding: 20px;">
-                <div style="display: flex; justify-content: space-between; align-items: center; font-size: 0.8rem; color: var(--text-secondary);">
-                    <span id="editor-file-path" style="font-family: var(--font-mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 80%;">Ścieżka pliku: ...</span>
-                    <span id="editor-char-count" style="font-weight: 600; font-family: var(--font-mono);">0 znaków</span>
+                <!-- Linia 1 (wyżej): Nazwa repozytorium i gwiazdki z GitHuba w jednej linii -->
+                <div id="editor-repo-stars-row" class="skill-source-row" style="background: rgba(255, 255, 255, 0.02); padding: 8px 12px; border-radius: 8px; border: 1px solid var(--border-color);">
+                    <div style="display: flex; align-items: center; gap: 8px; min-width: 0; overflow: hidden;">
+                        <span style="font-size: 0.72rem; color: var(--text-muted); text-transform: uppercase; font-weight: 700; letter-spacing: 0.04em;">Repozytorium:</span>
+                        <span id="editor-repo-name" class="skill-source" style="max-width: 300px;">...</span>
+                    </div>
+                    <span id="editor-stars-badge" class="skill-stars-badge">⭐ 0</span>
                 </div>
-                <textarea id="skill-editor-textarea" style="flex: 1; width: 100%; min-height: 380px; background: rgba(0, 0, 0, 0.4); border: 1px solid var(--border-color); border-radius: 8px; color: #f8fafc; font-family: var(--font-mono); font-size: 0.85rem; padding: 14px; line-height: 1.5; resize: none; outline: none; box-sizing: border-box;" placeholder="Treść instrukcji pliku SKILL.md..."></textarea>
+
+                <!-- Linia 2 (niżej): Miejsce instalacji (wskaźniki systemowe i ścieżka) -->
+                <div id="editor-location-row" style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; font-size: 0.78rem; color: var(--text-secondary);">
+                    <div style="display: flex; align-items: center; gap: 6px; max-width: 55%; overflow: hidden;">
+                        <span id="editor-file-path" style="font-family: var(--font-mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap;" title="Ścieżka pliku">Ścieżka: ...</span>
+                        <button id="editor-copy-path-btn" onclick="copyEditorSkillPath()" style="background: rgba(255,255,255,0.06); border: 1px solid rgba(255,255,255,0.12); color: var(--text-secondary); border-radius: 4px; padding: 2px 6px; font-size: 0.7rem; cursor: pointer; display: inline-flex; align-items: center; gap: 4px;" title="Kopiuj pełną ścieżkę do schowka">📋 Kopiuj</button>
+                    </div>
+                    <div id="editor-sys-indicators" class="system-indicators-group"></div>
+                    <span id="editor-char-count" style="font-weight: 600; font-family: var(--font-mono); margin-left: auto;">0 znaków</span>
+                </div>
+                <textarea id="skill-editor-textarea" style="flex: 1; width: 100%; min-height: 360px; background: rgba(0, 0, 0, 0.4); border: 1px solid var(--border-color); border-radius: 8px; color: #f8fafc; font-family: var(--font-mono); font-size: 0.85rem; padding: 14px; line-height: 1.5; resize: none; outline: none; box-sizing: border-box;" placeholder="Treść instrukcji pliku SKILL.md..."></textarea>
                 <div style="display: flex; justify-content: flex-end; gap: 12px; margin-top: 8px;">
                     <button onclick="closeSkillEditorModal()" style="background: rgba(255,255,255,0.08); border: 1px solid var(--border-color); color: #fff; padding: 8px 18px; border-radius: 8px; font-weight: 600; cursor: pointer;">Anuluj</button>
                     <button id="save-skill-btn" onclick="saveSkillContent()" style="background: var(--primary-gradient); border: none; color: #fff; padding: 8px 24px; border-radius: 8px; font-weight: 600; cursor: pointer; display: flex; align-items: center; gap: 6px; transition: transform 0.2s;">
@@ -274,6 +306,82 @@
         </div>
     </div>
 
-    <script src="/static/app.js?v=3" defer></script>
+    <!-- Modern In-App Folder Picker Modal -->
+    <div class="modal-overlay" id="folder-picker-modal">
+        <div class="modal-content" style="max-width: 780px; width: 94%; max-height: 88vh; display: flex; flex-direction: column;">
+            <div class="modal-header">
+                <h2 style="display: flex; align-items: center; gap: 8px;">
+                    <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="color: var(--primary);"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"></path></svg>
+                    <span>Wybierz Folder Projektu</span>
+                </h2>
+                <button class="modal-close" onclick="closeFolderPickerModal()" aria-label="Zamknij okno modalne">&times;</button>
+            </div>
+            <div class="modal-body" style="flex: 1; display: flex; flex-direction: column; gap: 14px; overflow: hidden; padding: 18px 22px;">
+                
+                <!-- Quick links chips -->
+                <div class="folder-quick-links" id="folder-picker-quick-links">
+                    <!-- Loaded dynamically -->
+                </div>
+
+                <!-- Path & Navigation Bar -->
+                <div class="folder-nav-bar">
+                    <button class="folder-nav-btn" id="folder-picker-up-btn" onclick="folderPickerGoUp()" title="Przejdź do folderu nadrzędnego">
+                        <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="18 15 12 9 6 15"></polyline></svg>
+                        <span>W górę</span>
+                    </button>
+                    <div class="folder-breadcrumbs" id="folder-picker-breadcrumbs">
+                        <!-- Breadcrumbs -->
+                    </div>
+                </div>
+
+                <!-- Path input + Filter -->
+                <div class="folder-controls-row">
+                    <div class="folder-path-box">
+                        <input type="text" id="folder-picker-path-input" placeholder="Wpisz lub wklej ścieżkę...">
+                        <button onclick="folderPickerGoToInputPath()" class="folder-go-btn" title="Przejdź do wpisanej ścieżki">Idź ➔</button>
+                    </div>
+                    <div class="folder-filter-box">
+                        <input type="text" id="folder-picker-filter-input" placeholder="Filtruj foldery na liście..." oninput="filterFolderPickerList()">
+                    </div>
+                </div>
+
+                <!-- Folder Explorer List Grid -->
+                <div class="folder-explorer-list" id="folder-picker-list">
+                    <!-- Dynamic directories list -->
+                </div>
+
+                <!-- Footer / Action bar -->
+                <div class="folder-picker-footer">
+                    <div class="folder-selected-preview">
+                        <span class="preview-label">Wybrany katalog:</span>
+                        <span id="folder-picker-selected-path" class="preview-path">Brak wyboru</span>
+                    </div>
+                    <div class="folder-picker-actions">
+                        <button class="folder-cancel-btn" onclick="closeFolderPickerModal()">Anuluj</button>
+                        <button class="folder-confirm-btn" id="folder-picker-confirm-btn" onclick="confirmFolderPickerSelection()">
+                            ✅ Wybierz ten folder
+                        </button>
+                    </div>
+                </div>
+
+            </div>
+        </div>
+    </div>
+
+    <!-- Floating Batch Action Progress Bar -->
+    <div id="floating-batch-progress" class="floating-progress-container">
+        <div class="floating-progress-header">
+            <span id="batch-progress-title">Przetwarzanie operacji...</span>
+            <span id="batch-progress-counter" style="color: var(--primary); font-family: var(--font-mono);">0 / 0</span>
+        </div>
+        <div class="floating-progress-bar-bg">
+            <div id="batch-progress-fill" class="floating-progress-bar-fill"></div>
+        </div>
+    </div>
+
+    <!-- Toast Notification Stack Container -->
+    <div id="toast-container" class="toast-container"></div>
+
+    <script src="/static/app.js?v=12" defer></script>
 </body>
 </html>

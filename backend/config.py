@@ -19,21 +19,18 @@ def get_base_dir() -> str:
 
 BASE_DIR = get_base_dir()
 FRONTEND_DIR = get_resource_path("frontend")
-
-if getattr(sys, "frozen", False):
-    DATA_DIR = str(Path(BASE_DIR) / "data")
-else:
-    DATA_DIR = BASE_DIR
+DATA_DIR = BASE_DIR
 
 Path(DATA_DIR).mkdir(parents=True, exist_ok=True)
 
-REPO_PATH = str(Path(BASE_DIR) / "repositories" / "agentic-awesome-skills")
+REPO_PATH = str(Path(BASE_DIR) / "cloned_repos" / "agentic-awesome-skills")
 INDEX_PATH = str(Path(REPO_PATH) / "skills_index.json")
 CLI_PATH = str(Path.home() / ".gemini" / "antigravity-cli")
 CLAUDE_PATH = str(Path.home() / ".claude" / "skills")
 
 REPOS_CONFIG_PATH = str(Path(DATA_DIR) / "repositories.json")
 VERSIONS_CACHE_PATH = str(Path(DATA_DIR) / "versions_cache.json")
+STARS_CACHE_PATH = str(Path(DATA_DIR) / "stars_cache.json")
 SNYK_SCAN_PATH = str(Path(DATA_DIR) / "snyk_scan.json")
 SNYK_LOG_PATH = str(Path(DATA_DIR) / "snyk_scan.log")
 REPOS_DIR = str(Path(DATA_DIR) / "cloned_repos")

@@ -2,6 +2,7 @@ import os
 import sys
 import subprocess
 import shutil
+import stat
 
 def build():
     print("====================================================")
@@ -35,6 +36,8 @@ def build():
 
     os.makedirs(release_dir, exist_ok=True)
     add_frontend = f"{frontend_dir};frontend"
+    repos_json_path = os.path.join(base_dir, "repositories.json")
+    add_repos = f"{repos_json_path};." if os.path.exists(repos_json_path) else None
 
     cmd = [
         sys.executable, "-m", "PyInstaller",
@@ -43,7 +46,9 @@ def build():
         "--noconsole",
         "--distpath", release_dir,
         "--add-data", add_frontend,
+        "--add-data", add_repos if add_repos else None,
         "--icon", icon_path if os.path.exists(icon_path) else None,
+        "--hidden-import", "uvicorn",
         "--hidden-import", "uvicorn.logging",
         "--hidden-import", "uvicorn.loops",
         "--hidden-import", "uvicorn.loops.auto",
@@ -52,6 +57,14 @@ def build():
         "--hidden-import", "uvicorn.protocols.http.auto",
         "--hidden-import", "uvicorn.lifespan",
         "--hidden-import", "uvicorn.lifespan.on",
+        "--hidden-import", "uvicorn.lifespan.off",
+        "--hidden-import", "backend",
+        "--hidden-import", "backend.config",
+        "--hidden-import", "backend.skills",
+        "--hidden-import", "backend.repositories",
+        "--hidden-import", "backend.fs_explorer",
+        "--hidden-import", "backend.adapters",
+        "--hidden-import", "backend.app",
         "--exclude-module", "PyQt6",
         "--exclude-module", "PySide6",
         "--exclude-module", "PyQt5",

@@ -38,7 +38,7 @@ def three_way_merge_text(base: str, mine: str, theirs: str) -> str:
     return "".join(merged_lines)
 
 def parse_frontmatter_description(content):
-    if not content.startswith("---"):
+    if not content or not content.startswith("---"):
         return None
     parts = content.split("---", 2)
     if len(parts) < 3:
@@ -49,6 +49,7 @@ def parse_frontmatter_description(content):
     description_lines = []
     in_description = False
     indentation = 0
+    multiline_type = ""
     
     for line in lines:
         if not line.strip():
@@ -56,8 +57,9 @@ def parse_frontmatter_description(content):
                 description_lines.append("")
             continue
             
+        line_indent = len(line) - len(line.lstrip())
+        
         if in_description:
-            line_indent = len(line) - len(line.lstrip())
             if line_indent > indentation:
                 description_lines.append(line.strip())
             else:
@@ -69,7 +71,11 @@ def parse_frontmatter_description(content):
                 key_part, *val_parts = stripped.split(":", 1)
                 val = val_parts[0].strip() if val_parts else ""
                 
-                if val in [">", "|", ">-", "|-"]:
+                if val in [">", "|", ">-", "|-", ">+", "|+"]:
+                    in_description = True
+                    multiline_type = val[0]
+                    indentation = len(line) - len(line.lstrip())
+                elif not val:
                     in_description = True
                     indentation = len(line) - len(line.lstrip())
                 else:
@@ -78,6 +84,8 @@ def parse_frontmatter_description(content):
                         return desc
                         
     if description_lines:
+        if multiline_type == "|":
+            return "\n".join(description_lines).strip()
         return " ".join([l for l in description_lines if l]).strip()
     return None
 
@@ -117,7 +125,7 @@ def scan_repo_skills(repo_path, repo_name):
             skill_md_path = os.path.join(skill_dir, skill_md_name)
             try:
                 with open(skill_md_path, "r", encoding="utf-8") as f:
-                    content = f.read(1000)
+                    content = f.read(8192)
                     description = parse_frontmatter_description(content)
                     if not description:
                         lines = [line.strip() for line in content.split("\n") if line.strip() and not line.startswith("#") and not line.startswith("---")]
@@ -157,6 +165,7 @@ def load_skills(force_reload=False):
 
     all_skills = []
     repos = get_repositories()
+    repo_stars_map = {r.get("name"): r.get("stars", 0) for r in repos if r.get("name")}
     
     cache_path = VERSIONS_CACHE_PATH
     versions_cache = {}
@@ -169,11 +178,11 @@ def load_skills(force_reload=False):
             
     cache_updated = False
     
-    for repo in repos:
+    def process_repo(repo):
         repo_path = repo.get("path")
         repo_name = repo.get("name")
-        if not os.path.exists(repo_path):
-            continue
+        if not repo_path or not os.path.exists(repo_path):
+            return [], {}
             
         scan_json = os.path.join(repo_path, "snyk_scan.json")
         vulnerabilities_map = {}
@@ -186,6 +195,8 @@ def load_skills(force_reload=False):
                 pass
 
         repo_skills = scan_repo_skills(repo_path, repo_name)
+        processed = []
+        local_versions = {}
         for s in repo_skills:
             groups = get_skill_categories(
                 s.get("category", ""),
@@ -193,7 +204,8 @@ def load_skills(force_reload=False):
                 s.get("description", "")
             )
             s["groups"] = groups
-            s["group"] = groups[0] if groups else "Inne / Nieskategoryzowane"  # backward compat
+            s["group"] = groups[0] if groups else "Inne / Nieskategoryzowane"
+            s["repo_stars"] = repo_stars_map.get(repo_name, 0)
             
             skill_findings = (
                 vulnerabilities_map.get(s.get("name")) or
@@ -217,12 +229,27 @@ def load_skills(force_reload=False):
                         version = datetime.date.fromtimestamp(mtime).strftime("%Y-%m-%d")
                     except Exception:
                         version = "1.0.0"
-                        
-                versions_cache[cache_key] = version
-                cache_updated = True
+                local_versions[cache_key] = version
                 
             s["version"] = version
-            all_skills.append(s)
+            processed.append(s)
+        return processed, local_versions
+
+    import concurrent.futures
+    with concurrent.futures.ThreadPoolExecutor(max_workers=min(8, max(1, len(repos)))) as executor:
+        futures = [executor.submit(process_repo, r) for r in repos]
+        for f in concurrent.futures.as_completed(futures):
+            try:
+                res_skills, res_versions = f.result()
+                all_skills.extend(res_skills)
+                if res_versions:
+                    versions_cache.update(res_versions)
+                    cache_updated = True
+            except Exception as e:
+                logger.warning("Błąd przetwarzania repozytorium: %s", e)
+
+    # Zachowaj stabilne sortowanie po nazwie i repozytorium
+    all_skills.sort(key=lambda x: (x.get("name", "").lower(), x.get("repo_name", "")))
             
     if cache_updated:
         try:
@@ -243,41 +270,69 @@ def get_installed_skills(project_path=None):
     global_meta = get_installed_metadata(project_path=None)
     proj_meta = get_installed_metadata(project_path=project_path) if project_path else {}
 
-    def resolve_unique_key(skill_name, meta_dict):
+    def read_skill_identity_from_dir(folder_path):
+        """Odczytuje tożsamość .skill-identity.json bezpośrednio z zainstalowanego folderu skilla."""
+        for fname in [".skill-identity.json", ".identity.json"]:
+            id_file = os.path.join(folder_path, fname)
+            if os.path.exists(id_file):
+                try:
+                    with open(id_file, "r", encoding="utf-8") as f:
+                        data = json.load(f)
+                        if isinstance(data, dict) and data.get("repo_name"):
+                            return data
+                except Exception:
+                    pass
+        return None
+
+    def resolve_skill_info(folder_name, folder_path, meta_dict):
+        identity = read_skill_identity_from_dir(folder_path)
+        if identity:
+            ukey = identity.get("unique_key") or f"{identity.get('repo_name')}:{identity.get('path')}"
+            return ukey, identity.get("repo_name"), identity.get("path")
+            
         for k, v in meta_dict.items():
-            if isinstance(v, dict) and v.get("name") == skill_name:
+            if isinstance(v, dict) and v.get("name") == folder_name:
                 repo = v.get("repo_name")
-                path = v.get("path")
-                if repo and path:
-                    return f"{repo}:{path}"
-        matched = skill_by_name.get(skill_name)
+                p = v.get("path")
+                if repo and p:
+                    return f"{repo}:{p}", repo, p
+                    
+        matched = skill_by_name.get(folder_name)
         if matched and matched.get("repo_name") and matched.get("path"):
-            return f"{matched['repo_name']}:{matched['path']}"
-        return f"local:{skill_name}"
+            return f"{matched['repo_name']}:{matched['path']}", matched['repo_name'], matched['path']
+            
+        return f"local:{folder_name}", "local", folder_name
+
+    installed_details = {}
 
     gemini_installed = []
     gemini_keys = []
-    claude_installed = []
-    claude_keys = []
-    
     gemini_sub = os.path.join(CLI_PATH, "skills")
     if os.path.exists(gemini_sub) and os.path.isdir(gemini_sub):
         for name in os.listdir(gemini_sub):
             full_path = os.path.join(gemini_sub, name)
             if os.path.isdir(full_path):
                 gemini_installed.append(name)
-                ukey = resolve_unique_key(name, global_meta)
+                ukey, rname, rpath = resolve_skill_info(name, full_path, global_meta)
                 if ukey not in gemini_keys:
                     gemini_keys.append(ukey)
+                installed_details[f"gemini_global:{name}"] = {
+                    "name": name, "repo_name": rname, "path": rpath, "unique_key": ukey, "scope": "global", "system": "gemini"
+                }
                 
+    claude_installed = []
+    claude_keys = []
     if os.path.exists(CLAUDE_PATH) and os.path.isdir(CLAUDE_PATH):
         for name in os.listdir(CLAUDE_PATH):
             full_path = os.path.join(CLAUDE_PATH, name)
             if os.path.isdir(full_path):
                 claude_installed.append(name)
-                ukey = resolve_unique_key(name, global_meta)
+                ukey, rname, rpath = resolve_skill_info(name, full_path, global_meta)
                 if ukey not in claude_keys:
                     claude_keys.append(ukey)
+                installed_details[f"claude_global:{name}"] = {
+                    "name": name, "repo_name": rname, "path": rpath, "unique_key": ukey, "scope": "global", "system": "claude"
+                }
 
     gemini_project = []
     gemini_project_keys = []
@@ -288,20 +343,28 @@ def get_installed_skills(project_path=None):
         gemini_proj_dir = os.path.join(project_path, ".agents", "skills")
         if os.path.exists(gemini_proj_dir) and os.path.isdir(gemini_proj_dir):
             for name in os.listdir(gemini_proj_dir):
-                if os.path.isdir(os.path.join(gemini_proj_dir, name)):
+                full_path = os.path.join(gemini_proj_dir, name)
+                if os.path.isdir(full_path):
                     gemini_project.append(name)
-                    ukey = resolve_unique_key(name, proj_meta)
+                    ukey, rname, rpath = resolve_skill_info(name, full_path, proj_meta)
                     if ukey not in gemini_project_keys:
                         gemini_project_keys.append(ukey)
+                    installed_details[f"gemini_project:{name}"] = {
+                        "name": name, "repo_name": rname, "path": rpath, "unique_key": ukey, "scope": "project", "system": "gemini"
+                    }
                     
         claude_proj_dir = os.path.join(project_path, ".claude", "skills")
         if os.path.exists(claude_proj_dir) and os.path.isdir(claude_proj_dir):
             for name in os.listdir(claude_proj_dir):
-                if os.path.isdir(os.path.join(claude_proj_dir, name)):
+                full_path = os.path.join(claude_proj_dir, name)
+                if os.path.isdir(full_path):
                     claude_project.append(name)
-                    ukey = resolve_unique_key(name, proj_meta)
+                    ukey, rname, rpath = resolve_skill_info(name, full_path, proj_meta)
                     if ukey not in claude_project_keys:
                         claude_project_keys.append(ukey)
+                    installed_details[f"claude_project:{name}"] = {
+                        "name": name, "repo_name": rname, "path": rpath, "unique_key": ukey, "scope": "project", "system": "claude"
+                    }
 
     return {
         "gemini": gemini_installed,
@@ -311,7 +374,8 @@ def get_installed_skills(project_path=None):
         "gemini_project": gemini_project,
         "gemini_project_keys": gemini_project_keys,
         "claude_project": claude_project,
-        "claude_project_keys": claude_project_keys
+        "claude_project_keys": claude_project_keys,
+        "installed_details": installed_details
     }
 
 def install_skill(name, path, repo_name, targets, project_path=None):
@@ -344,7 +408,6 @@ def install_skill(name, path, repo_name, targets, project_path=None):
     if dest_legacy and os.path.exists(dest_legacy):
         safe_remove(dest_legacy)
         
-    # Check for existing custom user edits and 3-way merge
     unique_key = f"{repo_name}:{path}"
     meta_dir = os.path.join(project_path, ".agents") if is_project else CLI_PATH
     meta_path = os.path.join(meta_dir, "installed_metadata.json")
@@ -377,6 +440,33 @@ def install_skill(name, path, repo_name, targets, project_path=None):
 
     repo_new_content = get_skill_md_text(src)
 
+    # Save version metadata
+    version = "unknown"
+    cache_path = VERSIONS_CACHE_PATH
+    if os.path.exists(cache_path):
+        try:
+            with open(cache_path, "r", encoding="utf-8") as f:
+                cache = json.load(f)
+                version = cache.get(f"{repo_name}:{path}", "unknown")
+        except Exception:
+            pass
+            
+    if version == "unknown":
+        try:
+            mtime = os.path.getmtime(src)
+            version = datetime.date.fromtimestamp(mtime).strftime("%Y-%m-%d")
+        except Exception:
+            version = "1.0.0"
+
+    identity_data = {
+        "name": name,
+        "repo_name": repo_name,
+        "path": path,
+        "unique_key": unique_key,
+        "version": version,
+        "installed_at": datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    }
+
     def _async_adapt(dest_path, skill_name, target_sys):
         try:
             hooks_config = adapt_skill_via_cli(dest_path, skill_name, target=target_sys)
@@ -391,12 +481,18 @@ def install_skill(name, path, repo_name, targets, project_path=None):
             safe_remove(dest_skills)
         shutil.copytree(src, dest_skills)
 
+        # Write embedded .skill-identity.json
+        try:
+            with open(os.path.join(dest_skills, ".skill-identity.json"), "w", encoding="utf-8") as f:
+                json.dump(identity_data, f, indent=2, ensure_ascii=False)
+        except Exception:
+            pass
+
         if is_customized and user_custom_content:
             merged_text = three_way_merge_text(original_base_content, user_custom_content, repo_new_content)
             target_md = os.path.join(dest_skills, "SKILL.md")
             Path(target_md).write_text(merged_text, encoding="utf-8")
         
-        # Run AI adaptation asynchronously in background thread for instant response
         threading.Thread(target=_async_adapt, args=(dest_skills, name, "gemini"), daemon=True).start()
         
     if "claude" in target_list:
@@ -405,12 +501,18 @@ def install_skill(name, path, repo_name, targets, project_path=None):
             safe_remove(dest_claude)
         shutil.copytree(src, dest_claude)
 
+        # Write embedded .skill-identity.json
+        try:
+            with open(os.path.join(dest_claude, ".skill-identity.json"), "w", encoding="utf-8") as f:
+                json.dump(identity_data, f, indent=2, ensure_ascii=False)
+        except Exception:
+            pass
+
         if is_customized and user_custom_content:
             merged_text = three_way_merge_text(original_base_content, user_custom_content, repo_new_content)
             target_md = os.path.join(dest_claude, "SKILL.md")
             Path(target_md).write_text(merged_text, encoding="utf-8")
         
-        # Run AI adaptation asynchronously in background thread for instant response
         threading.Thread(target=_async_adapt, args=(dest_claude, name, "claude"), daemon=True).start()
         
     # Save version metadata

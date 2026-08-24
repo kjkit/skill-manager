@@ -53,8 +53,34 @@ class DesktopApp:
                 time.sleep(0.1)
         return False
 
+    def _load_window_state(self):
+        """Wczytuje zapisaną geometrię okna z pliku window_state.json."""
+        state_file = os.path.join(BASE_DIR, "window_state.json")
+        if os.path.exists(state_file):
+            try:
+                with open(state_file, "r", encoding="utf-8") as f:
+                    return json.load(f)
+            except Exception:
+                pass
+        return {"width": 1280, "height": 850, "x": None, "y": None}
+
+    def _save_window_state(self, window):
+        """Zapisuje geometrię okna przed zamknięciem."""
+        try:
+            state_file = os.path.join(BASE_DIR, "window_state.json")
+            state = {
+                "width": getattr(window, "width", 1280),
+                "height": getattr(window, "height", 850),
+                "x": getattr(window, "x", None),
+                "y": getattr(window, "y", None)
+            }
+            with open(state_file, "w", encoding="utf-8") as f:
+                json.dump(state, f, indent=2)
+        except Exception:
+            pass
+
     def start(self):
-        """Startuje serwer w tle oraz otwiera okno pywebview."""
+        """Startuje serwer w tle oraz otwiera okno pywebview z zapamiętaną geometrią."""
         print(f"[Desktop] Uruchamianie serwera na http://{self.host}:{self.port}...")
         self.server_thread = threading.Thread(target=self._run_server, daemon=True)
         self.server_thread.start()
@@ -64,19 +90,23 @@ class DesktopApp:
             sys.exit(1)
 
         print("[Desktop] Otwieranie natywnego okna aplikacji...")
+        saved_state = self._load_window_state()
         
         window = webview.create_window(
             title="Antigravity Skills Manager",
             url=f"http://{self.host}:{self.port}",
-            width=1280,
-            height=850,
+            width=saved_state.get("width", 1280),
+            height=saved_state.get("height", 850),
+            x=saved_state.get("x"),
+            y=saved_state.get("y"),
             min_size=(1024, 720),
             background_color="#06050b",
             resizable=True
         )
 
         def on_closed():
-            print("[Desktop] Zamykanie okna. Zatrzymywanie serwera...")
+            print("[Desktop] Zamykanie okna. Zapisywanie stanu i zatrzymywanie serwera...")
+            self._save_window_state(window)
             if self.server:
                 self.server.should_exit = True
 

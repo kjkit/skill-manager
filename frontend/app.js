@@ -23,24 +23,102 @@ let installedGeminiKeys = new Set();
 let installedClaudeKeys = new Set();
 let installedGeminiProjectKeys = new Set();
 let installedClaudeProjectKeys = new Set();
+let installedDetails = {};
 let skillNameCounts = {};
 let skillsByUniqueKey = {};
 let isSkillEditorDirty = false;
+let allRepositories = [];
+
+function escapeHtml(text) {
+    if (!text && text !== 0) return '';
+    return String(text)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#039;');
+}
+
+function formatStars(count) {
+    if (!count && count !== 0) return '0';
+    if (count >= 1000000) return (count / 1000000).toFixed(1).replace(/\.0$/, '') + 'M';
+    if (count >= 1000) return (count / 1000).toFixed(1).replace(/\.0$/, '') + 'k';
+    return count.toString();
+}
+
+async function copyEditorSkillPath() {
+    const pathEl = document.getElementById('editor-file-path');
+    if (!pathEl) return;
+    const rawPath = pathEl.getAttribute('data-raw-path') || pathEl.textContent.replace(/^Ścieżka:\s*/, '').trim();
+    if (!rawPath) return;
+    try {
+        await navigator.clipboard.writeText(rawPath);
+        const btn = document.getElementById('editor-copy-path-btn');
+        if (btn) {
+            const originalHtml = btn.innerHTML;
+            btn.innerHTML = '✅ Skopiowano!';
+            btn.style.color = '#10b981';
+            btn.style.borderColor = 'rgba(16, 185, 129, 0.4)';
+            setTimeout(() => {
+                btn.innerHTML = originalHtml;
+                btn.style.color = '';
+                btn.style.borderColor = '';
+            }, 2000);
+        }
+    } catch (err) {
+        console.warn("Błąd kopiowania do schowka:", err);
+    }
+}
+
+function updateNetworkStatus() {
+    const badge = document.getElementById('network-status-badge');
+    if (!badge) return;
+    const isOnline = navigator.onLine;
+    if (isOnline) {
+        badge.className = 'network-status-badge';
+        badge.innerHTML = '<span class="net-dot"></span><span class="net-text">Online</span>';
+        badge.title = 'Połączono z siecią (API GitHub aktywne)';
+    } else {
+        badge.className = 'network-status-badge offline';
+        badge.innerHTML = '<span class="net-dot"></span><span class="net-text">Baza lokalna</span>';
+        badge.title = 'Tryb offline: pracujesz na lokalnej bazie skilli';
+    }
+}
+
+window.addEventListener('online', updateNetworkStatus);
+window.addEventListener('offline', updateNetworkStatus);
 
 function getSkillInstallStatus(s) {
     const uniqueKey = `${s.repo_name}:${s.path}`;
 
-    const isGlobalGemini = installedGeminiKeys.has(uniqueKey) || installedGemini.has(s.name);
-    const isProjGemini = installedGeminiProjectKeys.has(uniqueKey) || installedGeminiProject.has(s.name);
+    // Precyzyjne dopasowanie unikalnego klucza (repozytorium + ścieżka)
+    const isGlobalGemini = installedGeminiKeys.has(uniqueKey);
+    const isProjGemini = installedGeminiProjectKeys.has(uniqueKey);
     const isInstalledGemini = isGlobalGemini || isProjGemini;
 
-    const isGlobalClaude = installedClaudeKeys.has(uniqueKey) || installedClaude.has(s.name);
-    const isProjClaude = installedClaudeProjectKeys.has(uniqueKey) || installedClaudeProject.has(s.name);
+    const isGlobalClaude = installedClaudeKeys.has(uniqueKey);
+    const isProjClaude = installedClaudeProjectKeys.has(uniqueKey);
     const isInstalledClaude = isGlobalClaude || isProjClaude;
 
     const isInstalled = activeSystem === 'gemini' ? isInstalledGemini : isInstalledClaude;
     const isProj = activeSystem === 'gemini' ? isProjGemini : isProjClaude;
     const isGlobal = activeSystem === 'gemini' ? isGlobalGemini : isGlobalClaude;
+
+    // Sprawdzenie czy w systemie zainstalowano wersję tego skilla z innego repozytorium
+    let conflictRepo = null;
+    if (!isInstalled) {
+        const candKeys = [
+            `gemini_project:${s.name}`, `gemini_global:${s.name}`,
+            `claude_project:${s.name}`, `claude_global:${s.name}`
+        ];
+        for (const ck of candKeys) {
+            const detail = installedDetails[ck];
+            if (detail && detail.unique_key && detail.unique_key !== uniqueKey) {
+                conflictRepo = detail.repo_name;
+                break;
+            }
+        }
+    }
 
     return {
         uniqueKey,
@@ -52,7 +130,8 @@ function getSkillInstallStatus(s) {
         isInstalledClaude,
         isInstalled,
         isProj,
-        isGlobal
+        isGlobal,
+        conflictRepo
     };
 }
 
@@ -278,6 +357,7 @@ async function init() {
         installedClaudeProject = new Set(installedData.claude_project || []);
         installedGeminiProjectKeys = new Set(installedData.gemini_project_keys || []);
         installedClaudeProjectKeys = new Set(installedData.claude_project_keys || []);
+        installedDetails = installedData.installed_details || {};
         
         // Update project status indicator dot/text & clear button in UI
         const dot = document.getElementById('project-status-dot');
@@ -318,6 +398,7 @@ async function init() {
         if (savedQuery) {
             searchQuery = savedQuery;
             searchInput.value = savedQuery;
+            updateClearBtnVisibility();
         }
         if (savedFilters) {
             try {
@@ -342,12 +423,16 @@ async function init() {
             const reposCheck = await fetch('/api/repositories');
             if (reposCheck.ok) {
                 const reposData = await reposCheck.json();
-                if (Array.isArray(reposData) && reposData.some(r => r.snyk_status === 'scanning')) {
-                    startScanPolling();
+                if (Array.isArray(reposData)) {
+                    allRepositories = reposData;
+                    if (reposData.some(r => r.snyk_status === 'scanning')) {
+                        startScanPolling();
+                    }
                 }
             }
         } catch (e) {}
         
+        updateNetworkStatus();
         renderStats();
         renderFilters();
         renderRepoFilters();
@@ -403,6 +488,65 @@ async function init() {
     }
 }
 
+function showToast(message, type = 'info', duration = 3500) {
+    const container = document.getElementById('toast-container');
+    if (!container) return;
+
+    const toast = document.createElement('div');
+    toast.className = `toast-notification ${type}`;
+
+    let icon = 'ℹ️';
+    if (type === 'success') icon = '✅';
+    else if (type === 'error') icon = '⚠️';
+
+    toast.innerHTML = `
+        <span style="font-size: 1rem;">${icon}</span>
+        <span style="flex: 1;">${escapeHtml(message)}</span>
+    `;
+
+    container.appendChild(toast);
+
+    requestAnimationFrame(() => {
+        toast.classList.add('show');
+    });
+
+    setTimeout(() => {
+        toast.classList.remove('show');
+        setTimeout(() => {
+            if (toast.parentNode) {
+                toast.parentNode.removeChild(toast);
+            }
+        }, 350);
+    }, duration);
+}
+
+function animateCounter(element, target, duration = 600) {
+    if (!element || target <= 0) {
+        if (element) element.textContent = target;
+        return;
+    }
+    const startTime = performance.now();
+    const startVal = 0;
+
+    function step(currentTime) {
+        const elapsed = currentTime - startTime;
+        const progress = Math.min(elapsed / duration, 1);
+        const ease = 1 - (1 - progress) * (1 - progress);
+        const currentVal = Math.round(startVal + (target - startVal) * ease);
+        element.textContent = currentVal.toLocaleString();
+
+        if (progress < 1) {
+            requestAnimationFrame(step);
+        } else {
+            element.textContent = target.toLocaleString();
+        }
+    }
+
+    requestAnimationFrame(step);
+}
+
+let hasStatsAnimated = false;
+
 // Render counters at top
 function renderStats() {
     const allGroups = {};
@@ -414,7 +558,7 @@ function renderStats() {
 
     statsContainer.innerHTML = `
         <div class="stat-card">
-            <div class="stat-val">${skills.length}</div>
+            <div class="stat-val" data-target="${skills.length}">${hasStatsAnimated ? skills.length : 0}</div>
             <div class="stat-lbl">Wszystkie</div>
         </div>
     `;
@@ -424,11 +568,19 @@ function renderStats() {
     sortedGroups.forEach(([name, val]) => {
         statsContainer.innerHTML += `
             <div class="stat-card">
-                <div class="stat-val">${val}</div>
-                <div class="stat-lbl">${name}</div>
+                <div class="stat-val" data-target="${val}">${hasStatsAnimated ? val : 0}</div>
+                <div class="stat-lbl">${escapeHtml(name)}</div>
             </div>
         `;
     });
+
+    if (!hasStatsAnimated) {
+        hasStatsAnimated = true;
+        statsContainer.querySelectorAll('.stat-val').forEach(el => {
+            const tgt = parseInt(el.getAttribute('data-target') || '0', 10);
+            animateCounter(el, tgt, 700);
+        });
+    }
 }
 
 // Render filter tabs dynamically
@@ -482,19 +634,30 @@ function renderRepoFilters() {
     const container = document.getElementById('repo-filter-tabs-container');
     if (!container) return;
     
-    // Get unique repository names
-    const repos = [...new Set(skills.map(s => s.repo_name).filter(Boolean))];
+    // Get unique repository items from allRepositories OR skills
+    let repoItems = [];
+    if (allRepositories && allRepositories.length > 0) {
+        repoItems = allRepositories.map(r => ({
+            name: r.name,
+            stars: r.stars || 0
+        }));
+    } else {
+        const uniqueNames = [...new Set(skills.map(s => s.repo_name).filter(Boolean))];
+        repoItems = uniqueNames.map(name => ({ name, stars: 0 }));
+    }
     
     // Clear and add title span
     container.innerHTML = '<span style="color: var(--text-muted); font-size: 0.8rem; font-weight: 600; text-transform: uppercase; letter-spacing: 0.05em; margin-right: 8px;">Repozytorium:</span>';
     
     // Add "Wszystkie" button
     const activeAll = currentRepoFilter === 'all' ? 'active' : '';
-    container.innerHTML += `<button class="status-btn ${activeAll}" data-repo="all">Wszystkie</button>`;
+    container.innerHTML += `<button class="status-btn ${activeAll}" data-repo="all">Wszystkie (${skills.length})</button>`;
     
-    repos.forEach(repo => {
-        const active = currentRepoFilter === repo ? 'active' : '';
-        container.innerHTML += `<button class="status-btn ${active}" data-repo="${repo}">${repo}</button>`;
+    repoItems.forEach(repo => {
+        const active = currentRepoFilter === repo.name ? 'active' : '';
+        const count = skills.filter(s => s.repo_name === repo.name).length;
+        const starHtml = repo.stars ? ` <span style="color: #fbbf24; font-size: 0.72rem; font-weight: 700; margin-left: 2px;">⭐${formatStars(repo.stars)}</span>` : '';
+        container.innerHTML += `<button class="status-btn ${active}" data-repo="${repo.name}">${repo.name} (${count})${starHtml}</button>`;
     });
     
     // Bind click events
@@ -509,162 +672,226 @@ function renderRepoFilters() {
     });
 }
 
-// Render skill cards into DOM
-function renderSkills() {
-    skillsContainer.innerHTML = '';
-    skills.forEach(s => {
-        const card = document.createElement('div');
-        card.id = `skill-card-${s.name.replace(/[^a-zA-Z0-9_-]/g, '_')}`;
-        const uniqueKey = `${s.repo_name}:${s.path}`;
-        card.setAttribute('data-unique-key', uniqueKey);
-        card.setAttribute('data-groups', JSON.stringify(s.groups || []));
-        card.setAttribute('data-name', s.name.toLowerCase());
-        card.setAttribute('data-desc', s.description.toLowerCase());
-        card.setAttribute('data-name-original', s.name);
-        card.setAttribute('data-version', s.version);
-        card.setAttribute('data-repo', s.repo_name || 'community');
-        card.setAttribute('data-security', s.security_status || 'clean');
-        
-        skillVulnerabilities[s.name] = s.vulnerabilities || [];
-        
-        const {
-            isGlobalGemini,
-            isProjGemini,
-            isInstalledGemini,
-            isGlobalClaude,
-            isProjClaude,
-            isInstalledClaude,
-            isInstalled
-        } = getSkillInstallStatus(s);
+// --- HIGH-PERFORMANCE CHUNKED / VIRTUAL RENDERING ---
+let currentFilteredSkills = [];
+let renderedSkillsCount = 0;
+const SKILLS_PAGE_CHUNK = 60;
+let skillsIntersectionObserver = null;
 
-        const meta = installedMeta[uniqueKey] || {};
-        const hasUpdate = meta.version && meta.version !== s.version;
-        
-        // Highlight cards that require update
-        if (isInstalled && hasUpdate) {
-            card.className = 'skill-card has-update';
-        } else {
-            card.className = 'skill-card';
-        }
+function createSkillCardElement(s) {
+    const card = document.createElement('div');
+    card.id = `skill-card-${s.name.replace(/[^a-zA-Z0-9_-]/g, '_')}`;
+    const uniqueKey = `${s.repo_name}:${s.path}`;
+    card.setAttribute('data-unique-key', uniqueKey);
+    card.setAttribute('data-name-original', s.name);
+    card.setAttribute('data-version', s.version);
+    card.setAttribute('data-repo', s.repo_name || 'community');
+    card.setAttribute('data-security', s.security_status || 'clean');
+    
+    skillVulnerabilities[s.name] = s.vulnerabilities || [];
+    
+    const status = getSkillInstallStatus(s);
+    const meta = installedMeta[uniqueKey] || {};
+    const hasUpdate = meta.version && meta.version !== s.version;
+    const isInstalled = status.isInstalled;
+    
+    card.className = (isInstalled && hasUpdate) ? 'skill-card has-update' : 'skill-card';
 
-        let updateBadgeHtml = '';
-        if (isInstalled && hasUpdate) {
-            updateBadgeHtml = `<span class="update-badge" style="font-size: 0.7rem; color: #f59e0b; font-weight: 700; background: rgba(245, 158, 11, 0.1); padding: 2px 6px; border-radius: 4px; margin-left: 6px;" title="Zainstalowana wersja: v${meta.version}, dostępna: v${s.version}">Dostępna aktualizacja</span>`;
-        }
+    let updateBadgeHtml = '';
+    if (isInstalled && hasUpdate) {
+        updateBadgeHtml = `<span class="update-badge" style="font-size: 0.7rem; color: #f59e0b; font-weight: 700; background: rgba(245, 158, 11, 0.1); padding: 2px 6px; border-radius: 4px; margin-left: 6px;" title="Zainstalowana wersja: v${meta.version}, dostępna: v${s.version}">Dostępna aktualizacja</span>`;
+    }
 
-        let customBadgeHtml = '';
-        if (isInstalled && meta.is_customized) {
-            customBadgeHtml = `<span class="custom-badge" style="font-size: 0.7rem; color: #a78bfa; font-weight: 700; background: rgba(167, 139, 250, 0.15); border: 1px solid rgba(167, 139, 250, 0.3); padding: 2px 6px; border-radius: 4px; margin-left: 6px;" title="Ten skill zawiera Twoje autorskie modyfikacje. Podczas aktualizacji zostaną one scalone (3-Way Merge).">✏️ Zmiany własne</span>`;
-        }
+    let customBadgeHtml = '';
+    if (isInstalled && meta.is_customized) {
+        customBadgeHtml = `<span class="custom-badge" style="font-size: 0.7rem; color: #a78bfa; font-weight: 700; background: rgba(167, 139, 250, 0.15); border: 1px solid rgba(167, 139, 250, 0.3); padding: 2px 6px; border-radius: 4px; margin-left: 6px;" title="Ten skill zawiera Twoje autorskie modyfikacje. Podczas aktualizacji zostaną one scalone (3-Way Merge).">✏️ Zmiany własne</span>`;
+    }
 
-        let checkboxHtml = '';
-        if (isInstalled) {
-            checkboxHtml = `
-                <div class="skill-checkbox-wrapper" style="display: none; position: absolute; top: 22px; left: 24px; z-index: 10;">
-                    <input type="checkbox" class="skill-batch-checkbox" data-name="${s.name}" style="width: 18px; height: 18px; cursor: pointer;">
+    const isBatchActive = currentStatusFilter === 'installed';
+    let checkboxHtml = '';
+    if (isInstalled) {
+        checkboxHtml = `
+            <div class="skill-checkbox-wrapper" style="display: ${isBatchActive ? 'block' : 'none'}; position: absolute; top: 22px; left: 24px; z-index: 10;">
+                <input type="checkbox" class="skill-batch-checkbox" data-name="${s.name}" style="width: 18px; height: 18px; cursor: pointer;">
+            </div>
+        `;
+    }
+
+    let buttonGroupHtml = '';
+    const escapedName = s.name.replace(/'/g, "\\'");
+    const escapedPath = s.path.replace(/'/g, "\\'");
+    const repoName = s.repo_name || 'agentic-awesome-skills';
+
+    if (isInstalled) {
+        if (hasUpdate) {
+            buttonGroupHtml = `
+                <div class="button-group four-btn">
+                    <a href="${s.abs_path}" class="explore-btn" target="_blank" title="Eksploruj katalog ze skillem">Eksploruj</a>
+                    <button class="action-btn edit-btn" onclick="openSkillEditorModal('${escapedName}', '${escapedPath}', '${repoName}')" title="Edytuj instrukcję SKILL.md">Edytuj</button>
+                    <button class="action-btn update-btn" onclick="handleSkillAction('${escapedName}', '${escapedPath}', '${repoName}', this, 'install')" title="Zaktualizuj skill do nowszej wersji">Aktualizuj</button>
+                    <button class="action-btn uninstall-btn" onclick="handleSkillAction('${escapedName}', '${escapedPath}', '${repoName}', this, 'uninstall')" title="Odinstaluj skill">Odinstaluj</button>
                 </div>
             `;
-        }
-
-        let buttonGroupHtml = '';
-        const escapedName = s.name.replace(/'/g, "\\'");
-        const escapedPath = s.path.replace(/'/g, "\\'");
-        const repoName = s.repo_name || 'agentic-awesome-skills';
-
-        if (isInstalled) {
-            if (hasUpdate) {
-                buttonGroupHtml = `
-                    <div class="button-group four-btn">
-                        <a href="${s.abs_path}" class="explore-btn" target="_blank" title="Eksploruj katalog ze skillem">
-                            Eksploruj
-                        </a>
-                        <button class="action-btn edit-btn" onclick="openSkillEditorModal('${escapedName}', '${escapedPath}', '${repoName}')" title="Edytuj instrukcję SKILL.md">
-                            Edytuj
-                        </button>
-                        <button class="action-btn update-btn" onclick="handleSkillAction('${escapedName}', '${escapedPath}', '${repoName}', this, 'install')" title="Zaktualizuj skill do nowszej wersji">
-                            Aktualizuj
-                        </button>
-                        <button class="action-btn uninstall-btn" onclick="handleSkillAction('${escapedName}', '${escapedPath}', '${repoName}', this, 'uninstall')" title="Odinstaluj skill">
-                            Odinstaluj
-                        </button>
-                    </div>
-                `;
-            } else {
-                buttonGroupHtml = `
-                    <div class="button-group three-btn">
-                        <a href="${s.abs_path}" class="explore-btn" target="_blank" title="Eksploruj katalog ze skillem">
-                            Eksploruj
-                        </a>
-                        <button class="action-btn edit-btn" onclick="openSkillEditorModal('${escapedName}', '${escapedPath}', '${repoName}')" title="Edytuj instrukcję SKILL.md">
-                            Edytuj
-                        </button>
-                        <button class="action-btn uninstall-btn" onclick="handleSkillAction('${escapedName}', '${escapedPath}', '${repoName}', this, 'uninstall')" title="Odinstaluj skill">
-                            Odinstaluj
-                        </button>
-                    </div>
-                `;
-            }
         } else {
             buttonGroupHtml = `
                 <div class="button-group three-btn">
-                    <a href="${s.abs_path}" class="explore-btn" target="_blank" title="Eksploruj katalog ze skillem">
-                        Eksploruj
-                    </a>
-                    <button class="action-btn edit-btn" onclick="openSkillEditorModal('${escapedName}', '${escapedPath}', '${repoName}')" title="Edytuj instrukcję SKILL.md">
-                        Edytuj
-                    </button>
-                    <button class="action-btn install-btn" onclick="handleSkillAction('${escapedName}', '${escapedPath}', '${repoName}', this, 'install')" title="Zainstaluj skill">
-                        Instaluj
-                    </button>
+                    <a href="${s.abs_path}" class="explore-btn" target="_blank" title="Eksploruj katalog ze skillem">Eksploruj</a>
+                    <button class="action-btn edit-btn" onclick="openSkillEditorModal('${escapedName}', '${escapedPath}', '${repoName}')" title="Edytuj instrukcję SKILL.md">Edytuj</button>
+                    <button class="action-btn uninstall-btn" onclick="handleSkillAction('${escapedName}', '${escapedPath}', '${repoName}', this, 'uninstall')" title="Odinstaluj skill">Odinstaluj</button>
                 </div>
             `;
         }
-
-        let securityBadgeHtml = '';
-        if (s.security_status === 'vulnerable') {
-            const escapedName = s.name.replace(/'/g, "\\'");
-            securityBadgeHtml = `
-                <div class="security-badge vulnerable" onclick="showVulnerabilityDetails('${escapedName}')" title="Kliknij, aby zobaczyć wykryte podatności">
-                    ⚠️ Wykryto podatności (${s.vulnerabilities ? s.vulnerabilities.length : 0})
-                </div>
-            `;
-        } else {
-            securityBadgeHtml = `
-                <div class="security-badge clean">
-                    ✅ Bezpieczny
-                </div>
-            `;
-        }
-        card.innerHTML = `
-            ${checkboxHtml}
-            <div class="skill-header">
-                <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; gap: 8px;">
-                    <div class="skill-cat-container" style="display: flex; flex-wrap: wrap; gap: 4px;">
-                        ${(s.groups && s.groups.length > 0 ? s.groups : [s.category || 'uncategorized']).map(g => `<span class="skill-cat-pill">${g}</span>`).join('')}
-                    </div>
-                    <div style="font-size: 0.75rem; color: var(--text-muted); font-weight: 600; white-space: nowrap;">v${s.version}</div>
-                </div>
-                <div class="skill-name">${s.name} ${updateBadgeHtml} ${customBadgeHtml}</div>
-                <div class="skill-desc" title="${s.description.replace(/"/g, '&quot;')}">${s.description}</div>
-                ${securityBadgeHtml}
-            </div>
-            <div class="card-footer" style="display: flex; flex-direction: column; gap: 10px; width: 100%;">
-                <div style="display: flex; justify-content: space-between; align-items: center; width: 100%; gap: 8px; flex-wrap: nowrap;">
-                    <span class="skill-source" style="font-size: 0.75rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">${s.repo_name || 'community'}</span>
-                    <div class="system-indicators-group">
-                        <span class="sys-indicator-badge" title="AGY - Globalnie: ${isGlobalGemini ? 'Tak' : 'Nie'}${projectPath ? ', W projekcie: ' + (isProjGemini ? 'Tak' : 'Nie') : ''}">
-                            AGY G${isGlobalGemini ? '🟢' : '⚪'}${projectPath ? ' P' + (isProjGemini ? '🟢' : '⚪') : ''}
-                        </span>
-                        <span class="sys-indicator-badge" title="Claude - Globalnie: ${isGlobalClaude ? 'Tak' : 'Nie'}${projectPath ? ', W projekcie: ' + (isProjClaude ? 'Tak' : 'Nie') : ''}">
-                            CLAUDE G${isGlobalClaude ? '🟢' : '⚪'}${projectPath ? ' P' + (isProjClaude ? '🟢' : '⚪') : ''}
-                        </span>
-                    </div>
-                </div>
-                ${buttonGroupHtml}
+    } else {
+        buttonGroupHtml = `
+            <div class="button-group three-btn">
+                <a href="${s.abs_path}" class="explore-btn" target="_blank" title="Eksploruj katalog ze skillem">Eksploruj</a>
+                <button class="action-btn edit-btn" onclick="openSkillEditorModal('${escapedName}', '${escapedPath}', '${repoName}')" title="Edytuj instrukcję SKILL.md">Edytuj</button>
+                <button class="action-btn install-btn" onclick="handleSkillAction('${escapedName}', '${escapedPath}', '${repoName}', this, 'install')" title="Zainstaluj skill">Instaluj</button>
             </div>
         `;
-        skillsContainer.appendChild(card);
+    }
+
+    let securityBadgeHtml = '';
+    if (s.security_status === 'vulnerable') {
+        securityBadgeHtml = `
+            <div class="security-badge vulnerable" onclick="showVulnerabilityDetails('${escapedName}')" title="Kliknij, aby zobaczyć wykryte podatności">
+                ⚠️ Wykryto podatności (${s.vulnerabilities ? s.vulnerabilities.length : 0})
+            </div>
+        `;
+    } else {
+        securityBadgeHtml = `
+            <div class="security-badge clean">✅ Bezpieczny</div>
+        `;
+    }
+
+    const starsBadgeHtml = s.repo_stars ? `
+        <span class="skill-stars-badge" title="Liczba gwiazdek repozytorium na GitHubie: ${s.repo_stars.toLocaleString()}">
+            ⭐ ${formatStars(s.repo_stars)}
+        </span>
+    ` : '';
+
+    const safeName = escapeHtml(s.name);
+    const safeDesc = escapeHtml(s.description);
+    const safeRepo = escapeHtml(s.repo_name || 'community');
+    const safeVersion = escapeHtml(s.version);
+    const safeCategoryPills = (s.groups && s.groups.length > 0 ? s.groups : [s.category || 'uncategorized'])
+        .map(g => `<span class="skill-cat-pill">${escapeHtml(g)}</span>`)
+        .join('');
+
+    const isDuplicateName = (skillNameCounts[s.name] || 0) > 1;
+    const repoDistinguishBadge = isDuplicateName ? `
+        <span class="repo-distinguish-tag" title="Ten skill występuje w wielu repozytoriach. Źródło: ${safeRepo}">
+            ${safeRepo}
+        </span>
+    ` : '';
+
+    const conflictBadgeHtml = status.conflictRepo && !isInstalled ? `
+        <div class="skill-conflict-badge" title="W systemie zainstalowano wersję tego skilla z repozytorium: ${escapeHtml(status.conflictRepo)}">
+            ⚠️ Zainstalowano z: ${escapeHtml(status.conflictRepo)}
+        </div>
+    ` : '';
+
+    const catMargin = (isBatchActive && isInstalled) ? 'margin-left: 24px;' : '';
+
+    card.innerHTML = `
+        ${checkboxHtml}
+        <div class="skill-header">
+            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; gap: 8px;">
+                <div class="skill-cat-container" style="display: flex; flex-wrap: wrap; gap: 4px; ${catMargin}">
+                    ${safeCategoryPills}
+                </div>
+                <div style="font-size: 0.75rem; color: var(--text-muted); font-weight: 600; white-space: nowrap;">v${safeVersion}</div>
+            </div>
+            <div class="skill-name">${safeName} ${repoDistinguishBadge} ${updateBadgeHtml} ${customBadgeHtml}</div>
+            <div class="skill-desc" title="${safeDesc}">${safeDesc}</div>
+            ${securityBadgeHtml}
+            ${conflictBadgeHtml}
+        </div>
+        <div class="card-footer" style="display: flex; flex-direction: column; gap: 8px; width: 100%;">
+            <!-- Linia 1 (wyżej): Nazwa repozytorium i gwiazdki z GitHuba w jednej linii -->
+            <div class="skill-source-row">
+                <span class="skill-source" title="Repozytorium źródłowe: ${safeRepo}">
+                    📁 ${safeRepo}
+                </span>
+                ${starsBadgeHtml}
+            </div>
+            <!-- Linia 2 (niżej): Miejsce instalacji (wskaźniki systemowe) -->
+            <div class="skill-location-row">
+                <div class="system-indicators-group" style="display: flex; gap: 6px; width: 100%; justify-content: space-between;">
+                    <span class="sys-indicator-badge" style="flex: 1; justify-content: center; text-align: center;" title="AGY - Globalnie: ${status.isGlobalGemini ? 'Tak' : 'Nie'}${projectPath ? ', W projekcie: ' + (status.isProjGemini ? 'Tak' : 'Nie') : ''}">
+                        AGY G${status.isGlobalGemini ? '🟢' : '⚪'}${projectPath ? ' P' + (status.isProjGemini ? '🟢' : '⚪') : ''}
+                    </span>
+                    <span class="sys-indicator-badge" style="flex: 1; justify-content: center; text-align: center;" title="Claude - Globalnie: ${status.isGlobalClaude ? 'Tak' : 'Nie'}${projectPath ? ', W projekcie: ' + (status.isProjClaude ? 'Tak' : 'Nie') : ''}">
+                        CLAUDE G${status.isGlobalClaude ? '🟢' : '⚪'}${projectPath ? ' P' + (status.isProjClaude ? '🟢' : '⚪') : ''}
+                    </span>
+                </div>
+            </div>
+            <!-- Linia 3: Przyciski akcji -->
+            ${buttonGroupHtml}
+        </div>
+    `;
+    return card;
+}
+
+function renderNextSkillsChunk(reset = false) {
+    if (reset) {
+        skillsContainer.innerHTML = '';
+        renderedSkillsCount = 0;
+    }
+    
+    const loadMoreContainer = document.getElementById('load-more-container');
+    const loadMoreInfo = document.getElementById('load-more-info');
+    const noResultsEl = document.getElementById('no-results-element') || document.getElementById('no-results');
+
+    if (currentFilteredSkills.length === 0) {
+        if (noResultsEl) noResultsEl.style.display = 'block';
+        if (loadMoreContainer) loadMoreContainer.style.display = 'none';
+        return;
+    }
+    
+    if (noResultsEl) noResultsEl.style.display = 'none';
+
+    const fragment = document.createDocumentFragment();
+    const nextChunk = currentFilteredSkills.slice(renderedSkillsCount, renderedSkillsCount + SKILLS_PAGE_CHUNK);
+    
+    nextChunk.forEach(s => {
+        fragment.appendChild(createSkillCardElement(s));
     });
+    
+    skillsContainer.appendChild(fragment);
+    renderedSkillsCount += nextChunk.length;
+    
+    if (loadMoreContainer && loadMoreInfo) {
+        if (renderedSkillsCount < currentFilteredSkills.length) {
+            loadMoreContainer.style.display = 'flex';
+            loadMoreInfo.textContent = `Wyświetlono ${renderedSkillsCount} z ${currentFilteredSkills.length} umiejętności (kolejne doładują się automatycznie po przewinięciu)`;
+        } else {
+            loadMoreContainer.style.display = 'none';
+        }
+    }
+}
+
+function setupInfiniteScrollObserver() {
+    const loadMoreContainer = document.getElementById('load-more-container');
+    if (!loadMoreContainer) return;
+    
+    if (skillsIntersectionObserver) {
+        skillsIntersectionObserver.disconnect();
+    }
+    
+    skillsIntersectionObserver = new IntersectionObserver((entries) => {
+        if (entries[0].isIntersecting) {
+            if (renderedSkillsCount < currentFilteredSkills.length) {
+                renderNextSkillsChunk(false);
+            }
+        }
+    }, { rootMargin: '400px' });
+    
+    skillsIntersectionObserver.observe(loadMoreContainer);
+}
+
+// Master Render function
+function renderSkills() {
     updateStatusFilterCounts();
     filterSkills();
 }
@@ -734,15 +961,14 @@ function updateStatusFilterCounts() {
     if (btnClean) btnClean.innerHTML = `<span style="display: inline-block; width: 8px; height: 8px; background: #10b981; border-radius: 50%; margin-right: 6px;"></span>Skille bez podatności (${cleanCount})`;
 }
 
-// Search & Filter execution
+// Search & Filter execution (In-Memory + Chunk Render)
 function filterSkills() {
-    let visibleCount = 0;
-    const cards = document.querySelectorAll('.skill-card');
-    
     const categoryStats = {
         "all": { found: 0, total: 0 }
     };
     
+    currentFilteredSkills = [];
+
     skills.forEach(s => {
         (s.groups || []).forEach(g => {
             if (!categoryStats[g]) {
@@ -784,78 +1010,26 @@ function filterSkills() {
         const matchesSearch = searchQuery === '' || 
             s.name.toLowerCase().includes(searchQuery) || 
             s.description.toLowerCase().includes(searchQuery);
+
+        const groups = s.groups || [];
+        const matchesCategory = currentFilters.size === 0 || groups.some(g => currentFilters.has(g));
             
         if (matchesSearch && matchesStatus && matchesRepo) {
-            (s.groups || []).forEach(g => {
+            groups.forEach(g => {
                 if (!categoryStats[g]) {
                     categoryStats[g] = { found: 0, total: 0 };
                 }
                 categoryStats[g].found++;
             });
             categoryStats["all"].found++;
+            
+            if (matchesCategory) {
+                currentFilteredSkills.push(s);
+            }
         }
     });
 
-    cards.forEach(card => {
-        const uniqueKey = card.getAttribute('data-unique-key');
-        const s = skillsByUniqueKey[uniqueKey];
-
-        const groups = JSON.parse(card.getAttribute('data-groups') || '[]');
-        const name = card.getAttribute('data-name');
-        const desc = card.getAttribute('data-desc');
-        const repoAttr = card.getAttribute('data-repo');
-
-        const matchesFilter = currentFilters.size === 0 || groups.some(g => currentFilters.has(g));
-        const matchesSearch = (
-            name.includes(searchQuery) || 
-            desc.includes(searchQuery)
-        );
-
-        let isInstalled = false;
-        let isProj = false;
-        let isGlobal = false;
-        let meta = {};
-
-        if (s) {
-            const status = getSkillInstallStatus(s);
-            isInstalled = status.isInstalled;
-            isProj = status.isProj;
-            isGlobal = status.isGlobal;
-            meta = installedMeta[uniqueKey] || {};
-        }
-
-        const skillVersion = card.getAttribute('data-version');
-        const hasUpdate = meta.version && meta.version !== skillVersion;
-        const needsUpdate = isInstalled && hasUpdate;
-        
-        let matchesStatus = true;
-        if (currentStatusFilter === 'installed') {
-            matchesStatus = isInstalled;
-        } else if (currentStatusFilter === 'installed-project') {
-            matchesStatus = isProj;
-        } else if (currentStatusFilter === 'installed-global') {
-            matchesStatus = isGlobal;
-        } else if (currentStatusFilter === 'not-installed') {
-            matchesStatus = !isInstalled;
-        } else if (currentStatusFilter === 'to-update') {
-            matchesStatus = needsUpdate;
-        } else if (currentStatusFilter === 'vulnerable') {
-            matchesStatus = card.getAttribute('data-security') === 'vulnerable';
-        } else if (currentStatusFilter === 'clean') {
-            matchesStatus = card.getAttribute('data-security') === 'clean';
-        }
-
-        const matchesRepo = (currentRepoFilter === 'all' || repoAttr === currentRepoFilter);
-
-        if (matchesFilter && matchesSearch && matchesStatus && matchesRepo) {
-            card.style.display = 'flex';
-            visibleCount++;
-        } else {
-            card.style.display = 'none';
-        }
-    });
-
-    counterBadge.textContent = `${visibleCount} / ${skills.length}`;
+    counterBadge.textContent = `${currentFilteredSkills.length} / ${skills.length}`;
 
     document.querySelectorAll('.filter-btn').forEach(btn => {
         const filter = btn.getAttribute('data-filter');
@@ -868,24 +1042,10 @@ function filterSkills() {
     });
 
     const batchBar = document.getElementById('batch-actions-bar');
-    const checkboxWrappers = document.querySelectorAll('.skill-checkbox-wrapper');
-    const categories = document.querySelectorAll('.skill-cat-container');
-    
     if (currentStatusFilter === 'installed') {
         if (batchBar) batchBar.style.display = 'flex';
-        checkboxWrappers.forEach(w => w.style.display = 'block');
-        categories.forEach(c => {
-            const card = c.closest('.skill-card');
-            if (card && card.querySelector('.skill-checkbox-wrapper')) {
-                c.style.marginLeft = '24px';
-            }
-        });
     } else {
         if (batchBar) batchBar.style.display = 'none';
-        checkboxWrappers.forEach(w => w.style.display = 'none');
-        categories.forEach(c => c.style.marginLeft = '0px');
-        
-        // Reset checkboxes when changing filter
         document.querySelectorAll('.skill-batch-checkbox').forEach(cb => cb.checked = false);
         const selectAll = document.getElementById('batch-select-all');
         if (selectAll) selectAll.checked = false;
@@ -894,11 +1054,8 @@ function filterSkills() {
         }
     }
 
-    if (visibleCount === 0 && skills.length > 0) {
-        noResults.style.display = 'block';
-    } else {
-        noResults.style.display = 'none';
-    }
+    renderNextSkillsChunk(true);
+    setupInfiniteScrollObserver();
 }
 
 async function handleSkillAction(name, path, repo_name, btn, action) {
@@ -958,6 +1115,23 @@ async function handleSkillAction(name, path, repo_name, btn, action) {
             }, 3000);
         }
     } else {
+        const skillItem = skills.find(s => s.name === name && s.repo_name === repo_name);
+        if (skillItem) {
+            const skillStatus = getSkillInstallStatus(skillItem);
+            if (skillStatus.conflictRepo) {
+                const proceed = await showCustomConfirm(
+                    "Konflikt nazwy umiejętności",
+                    `W systemie jest już zainstalowana umiejętność o nazwie '${name}' pochodząca z repozytorium '${skillStatus.conflictRepo}'.\n\nCzy chcesz ją zastąpić wersją z '${repo_name}'?`,
+                    "Zastąp wersję",
+                    "Anuluj"
+                );
+                if (!proceed) {
+                    btn.disabled = false;
+                    return;
+                }
+            }
+        }
+
         let targetProjPath = null;
         if (projectPath) {
             const choice = await showCustomConfirm(
@@ -1001,6 +1175,22 @@ async function handleSkillAction(name, path, repo_name, btn, action) {
 }
 const clearBtn = document.getElementById('search-clear-btn');
 
+function debounce(func, wait = 100) {
+    let timeout;
+    return function executedFunction(...args) {
+        const later = () => {
+            clearTimeout(timeout);
+            func(...args);
+        };
+        clearTimeout(timeout);
+        timeout = setTimeout(later, wait);
+    };
+}
+
+const debouncedFilterSkills = debounce(() => {
+    filterSkills();
+}, 100);
+
 function updateClearBtnVisibility() {
     if (searchInput.value) {
         clearBtn.style.display = 'flex';
@@ -1013,7 +1203,7 @@ searchInput.addEventListener('input', (e) => {
     searchQuery = e.target.value.toLowerCase().trim();
     localStorage.setItem('catalog_searchQuery', searchQuery);
     updateClearBtnVisibility();
-    filterSkills();
+    debouncedFilterSkills();
 });
 
 clearBtn.addEventListener('click', () => {
@@ -1023,6 +1213,55 @@ clearBtn.addEventListener('click', () => {
     updateClearBtnVisibility();
     filterSkills();
     searchInput.focus();
+});
+
+// --- GLOBAL KEYBOARD SHORTCUTS (/, Ctrl+K, Ctrl+F, Escape) ---
+window.addEventListener('keydown', (e) => {
+    // 1. Close open modals on Escape key
+    if (e.key === 'Escape') {
+        const folderPickerModal = document.getElementById('folder-picker-modal');
+        if (folderPickerModal && folderPickerModal.classList.contains('active')) {
+            closeFolderPickerModal();
+            return;
+        }
+        const skillEditorModal = document.getElementById('skill-editor-modal');
+        if (skillEditorModal && skillEditorModal.classList.contains('active')) {
+            closeSkillEditorModal();
+            return;
+        }
+        const vulnModal = document.getElementById('vuln-modal');
+        if (vulnModal && vulnModal.classList.contains('active')) {
+            closeVulnModal();
+            return;
+        }
+        const repoModal = document.getElementById('repo-modal');
+        if (repoModal && repoModal.classList.contains('active')) {
+            toggleRepoModal();
+            return;
+        }
+        const alertModal = document.getElementById('custom-alert-modal');
+        if (alertModal && alertModal.classList.contains('active')) {
+            const okBtn = document.getElementById('custom-alert-ok-btn');
+            if (okBtn) okBtn.click();
+            return;
+        }
+        const confirmModal = document.getElementById('custom-confirm-modal');
+        if (confirmModal && confirmModal.classList.contains('active')) {
+            const cancelBtn = document.getElementById('custom-confirm-cancel-btn');
+            if (cancelBtn) cancelBtn.click();
+            return;
+        }
+    }
+
+    // 2. Global search shortcut: '/' or 'Ctrl+K' or 'Ctrl+F'
+    const isEditing = ['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName);
+    if ((e.key === '/' && !isEditing) || ((e.ctrlKey || e.metaKey) && (e.key.toLowerCase() === 'k' || e.key.toLowerCase() === 'f'))) {
+        e.preventDefault();
+        if (searchInput) {
+            searchInput.focus();
+            searchInput.select();
+        }
+    }
 });
 
 const statusBtns = document.querySelectorAll('#status-tabs-container .status-btn');
@@ -1127,9 +1366,13 @@ function renderRepositoriesList(repos) {
                     <div style="display: flex; align-items: center; gap: 8px;">
                         <h4 style="margin: 0; font-size: 0.85rem; color: #fff; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">${r.name}</h4>
                         <span onclick="renameRepositoryPrompt('${r.name.replace(/'/g, "\\'")}')" style="cursor: pointer; font-size: 0.75rem; color: var(--text-muted); opacity: 0.6; transition: opacity 0.2s;" onmouseover="this.style.opacity=1" onmouseout="this.style.opacity=0.6" title="Zmień przyjazną nazwę">✏️</span>
+                        ${r.stars ? `<span class="repo-stars-badge" title="Liczba gwiazdek na GitHubie: ${r.stars.toLocaleString()}">⭐ ${formatStars(r.stars)}</span>` : ''}
                     </div>
                     <div style="display: flex; gap: 10px; align-items: center; flex-wrap: wrap;">
-                        <p style="font-family: var(--font-mono); font-size: 0.65rem; color: var(--text-secondary); margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 200px;">${r.url}</p>
+                        <a href="${r.url}" target="_blank" rel="noopener noreferrer" class="repo-url-link" style="font-family: var(--font-mono); font-size: 0.7rem; color: #60a5fa; text-decoration: none; display: inline-flex; align-items: center; gap: 4px; max-width: 345px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; transition: color 0.2s;" onmouseover="this.style.color='#93c5fd'; this.style.textDecoration='underline';" onmouseout="this.style.color='#60a5fa'; this.style.textDecoration='none';" title="Otwórz repozytorium na GitHubie (${r.url})">
+                            <svg xmlns="http://www.w3.org/2000/svg" width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"></path><polyline points="15 3 21 3 21 9"></polyline><line x1="10" y1="14" x2="21" y2="3"></line></svg>
+                            ${r.url}
+                        </a>
                         ${snykStatusHtml}
                     </div>
                 </div>
@@ -1148,7 +1391,11 @@ async function loadRepositories() {
     list.innerHTML = '<div style="color: var(--text-muted); font-size: 0.9rem; padding: 10px;">Ładowanie listy repozytoriów...</div>';
     try {
         const res = await fetch('/api/repositories');
+        if (!res.ok) {
+            throw new Error(`Błąd serwera (HTTP ${res.status})`);
+        }
         const repos = await res.json();
+        allRepositories = repos;
         renderRepositoriesList(repos);
         if (Array.isArray(repos) && repos.some(r => r.snyk_status === 'scanning')) {
             startScanPolling();
@@ -1278,9 +1525,12 @@ async function updateAllRepositories(btn) {
         }
 
         let updatedCount = 0;
+        showBatchProgress('Aktualizacja repozytoriów...', 0, repos.length);
+
         for (let i = 0; i < repos.length; i++) {
             const r = repos[i];
             btn.innerHTML = `🔄 Aktualizowanie (${i + 1}/${repos.length})...`;
+            updateBatchProgress(i + 1, repos.length, `Aktualizacja: ${r.name}...`);
             try {
                 const res = await fetch(`/api/repositories/update?name=${encodeURIComponent(r.name)}`, { method: 'POST' });
                 if (res.ok) {
@@ -1291,6 +1541,7 @@ async function updateAllRepositories(btn) {
             }
         }
 
+        hideBatchProgress();
         btn.innerHTML = `✅ Zaktualizowano (${updatedCount}/${repos.length})!`;
         btn.style.background = 'rgba(16, 185, 129, 0.3)';
         
@@ -1304,6 +1555,7 @@ async function updateAllRepositories(btn) {
             btn.style.background = '';
         }, 2500);
     } catch (err) {
+        hideBatchProgress();
         btn.innerHTML = 'Błąd!';
         await showCustomAlert("Błąd", "Błąd podczas aktualizowania repozytoriów: " + err.message, "error");
         setTimeout(() => {
@@ -1375,6 +1627,39 @@ document.getElementById('skills-container').addEventListener('change', (e) => {
     }
 });
 
+function showBatchProgress(title, current, total) {
+    const el = document.getElementById('floating-batch-progress');
+    const titleEl = document.getElementById('batch-progress-title');
+    const counterEl = document.getElementById('batch-progress-counter');
+    const fillEl = document.getElementById('batch-progress-fill');
+    if (!el) return;
+    
+    if (titleEl) titleEl.textContent = title;
+    if (counterEl) counterEl.textContent = `${current} / ${total}`;
+    if (fillEl) {
+        const pct = total > 0 ? Math.round((current / total) * 100) : 0;
+        fillEl.style.width = `${pct}%`;
+    }
+    el.classList.add('active');
+}
+
+function updateBatchProgress(current, total, detailTitle = null) {
+    const titleEl = document.getElementById('batch-progress-title');
+    const counterEl = document.getElementById('batch-progress-counter');
+    const fillEl = document.getElementById('batch-progress-fill');
+    if (titleEl && detailTitle) titleEl.textContent = detailTitle;
+    if (counterEl) counterEl.textContent = `${current} / ${total}`;
+    if (fillEl) {
+        const pct = total > 0 ? Math.round((current / total) * 100) : 0;
+        fillEl.style.width = `${pct}%`;
+    }
+}
+
+function hideBatchProgress() {
+    const el = document.getElementById('floating-batch-progress');
+    if (el) el.classList.remove('active');
+}
+
 async function handleBatchUninstall() {
     const checked = document.querySelectorAll('.skill-batch-checkbox:checked');
     if (checked.length === 0) return;
@@ -1389,10 +1674,13 @@ async function handleBatchUninstall() {
     uninstallBtn.textContent = 'Odinstalowywanie...';
     
     let successCount = 0;
+    showBatchProgress(`Usuwanie umiejętności...`, 0, names.length);
     
     try {
-        for (const name of names) {
-            // Find card button to update card text locally
+        for (let i = 0; i < names.length; i++) {
+            const name = names[i];
+            updateBatchProgress(i + 1, names.length, `Usuwanie: ${name}...`);
+            
             const cardId = `skill-card-${name.replace(/[^a-zA-Z0-9_-]/g, '_')}`;
             const card = document.getElementById(cardId);
             if (card) {
@@ -1412,19 +1700,20 @@ async function handleBatchUninstall() {
             }
         }
         
+        hideBatchProgress();
         await showCustomAlert("Sukces", `Pomyślnie odinstalowano ${successCount} z ${names.length} wybranych umiejętności.`, "success");
     } catch (error) {
+        hideBatchProgress();
         console.error("Batch uninstall error:", error);
         await showCustomAlert("Błąd", "Wystąpił błąd podczas odinstalowywania wybranych umiejętności.", "error");
     } finally {
+        hideBatchProgress();
         uninstallBtn.textContent = originalText;
         uninstallBtn.disabled = false;
         
-        // Reset select all checkbox
         const selectAll = document.getElementById('batch-select-all');
         if (selectAll) selectAll.checked = false;
         
-        // Rerender skills list
         renderSkills();
     }
 }
@@ -1473,7 +1762,43 @@ async function openSkillEditorModal(skillName, skillPath = '', repoName = '') {
     const charCount = document.getElementById('editor-char-count');
     const saveBtn = document.getElementById('save-skill-btn');
     
+    const repoNameEl = document.getElementById('editor-repo-name');
+    const starsBadgeEl = document.getElementById('editor-stars-badge');
+    const sysIndicatorsEl = document.getElementById('editor-sys-indicators');
+
+    const skillObj = skills.find(s => s.name === skillName && (!repoName || s.repo_name === repoName)) || {};
+    const skillRepo = skillObj.repo_name || repoName || 'community';
+    const skillStars = skillObj.repo_stars || 0;
+    
     titleEl.textContent = skillName;
+    if (repoNameEl) repoNameEl.textContent = `📁 ${skillRepo}`;
+    if (starsBadgeEl) {
+        if (skillStars) {
+            starsBadgeEl.style.display = 'inline-flex';
+            starsBadgeEl.innerHTML = `⭐ ${formatStars(skillStars)}`;
+            starsBadgeEl.title = `Liczba gwiazdek na GitHubie: ${skillStars.toLocaleString()}`;
+        } else {
+            starsBadgeEl.style.display = 'none';
+        }
+    }
+
+    if (sysIndicatorsEl) {
+        const uniqueKey = `${skillRepo}:${skillPath || skillObj.path || ''}`;
+        const isGlobalGemini = installedGeminiKeys.has(uniqueKey) || installedGemini.has(skillName);
+        const isProjGemini = installedGeminiProjectKeys.has(uniqueKey) || installedGeminiProject.has(skillName);
+        const isGlobalClaude = installedClaudeKeys.has(uniqueKey) || installedClaude.has(skillName);
+        const isProjClaude = installedClaudeProjectKeys.has(uniqueKey) || installedClaudeProject.has(skillName);
+
+        sysIndicatorsEl.innerHTML = `
+            <span class="sys-indicator-badge" title="AGY - Globalnie: ${isGlobalGemini ? 'Tak' : 'Nie'}${projectPath ? ', W projekcie: ' + (isProjGemini ? 'Tak' : 'Nie') : ''}">
+                AGY G${isGlobalGemini ? '🟢' : '⚪'}${projectPath ? ' P' + (isProjGemini ? '🟢' : '⚪') : ''}
+            </span>
+            <span class="sys-indicator-badge" title="Claude - Globalnie: ${isGlobalClaude ? 'Tak' : 'Nie'}${projectPath ? ', W projekcie: ' + (isProjClaude ? 'Tak' : 'Nie') : ''}">
+                CLAUDE G${isGlobalClaude ? '🟢' : '⚪'}${projectPath ? ' P' + (isProjClaude ? '🟢' : '⚪') : ''}
+            </span>
+        `;
+    }
+
     pathEl.textContent = 'Ładowanie ścieżki pliku...';
     textarea.value = 'Ładowanie zawartości SKILL.md...';
     textarea.disabled = true;
@@ -1496,6 +1821,7 @@ async function openSkillEditorModal(skillName, skillPath = '', repoName = '') {
             textarea.value = data.content || '';
             isSkillEditorDirty = false;
             pathEl.textContent = `Ścieżka: ${data.path || 'SKILL.md'}`;
+            pathEl.setAttribute('data-raw-path', data.path || 'SKILL.md');
             charCount.textContent = `${textarea.value.length} znaków`;
             textarea.disabled = false;
             saveBtn.disabled = false;
@@ -1601,45 +1927,201 @@ if (editorTextarea) {
     });
 }
 
+// Modern In-App Folder Explorer Modal State & Logic
+let folderPickerCurrentState = {
+    current_path: '',
+    parent_path: null,
+    breadcrumbs: [],
+    quick_links: [],
+    directories: []
+};
+let folderPickerSelectedPath = '';
+
+function closeFolderPickerModal() {
+    const modal = document.getElementById('folder-picker-modal');
+    if (modal) {
+        modal.classList.remove('active');
+        updateBodyScrollLock();
+    }
+}
+
 async function browseProjectFolder() {
-    const btn = document.getElementById('browse-project-btn');
-    const originalText = btn ? btn.innerHTML : '';
-    if (btn) {
-        btn.innerHTML = '📂 Otwieranie...';
-        btn.disabled = true;
+    const modal = document.getElementById('folder-picker-modal');
+    if (!modal) return;
+    
+    modal.classList.add('active');
+    updateBodyScrollLock();
+    
+    // Rozpocznij od aktualnej ścieżki projektu lub domyślnej C:\Projekty
+    const initialPath = projectPath || 'C:\\Projekty';
+    await loadFolderPickerPath(initialPath);
+}
+
+async function loadFolderPickerPath(targetPath) {
+    const listEl = document.getElementById('folder-picker-list');
+    const pathInput = document.getElementById('folder-picker-path-input');
+    const filterInput = document.getElementById('folder-picker-filter-input');
+    const upBtn = document.getElementById('folder-picker-up-btn');
+    const previewEl = document.getElementById('folder-picker-selected-path');
+    
+    if (filterInput) filterInput.value = '';
+    if (listEl) {
+        listEl.innerHTML = '<div style="color: var(--text-muted); font-size: 0.85rem; padding: 20px; grid-column: 1 / -1; text-align: center;">Ładowanie katalogu...</div>';
     }
     
     try {
-        const res = await fetch('/api/select_project_folder', { method: 'POST' });
+        const query = targetPath ? `?path=${encodeURIComponent(targetPath)}` : '';
+        const res = await fetch(`/api/fs/browse${query}`);
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const data = await res.json();
         
-        if (data.status === 'success' && data.path) {
-            projectPath = data.path;
-            const input = document.getElementById('project-path-input');
-            if (input) input.value = projectPath;
-            localStorage.setItem('catalog_projectPath', projectPath);
-            await showCustomAlert("Wybrano projekt", `Aktywny projekt lokalny: ${projectPath}`, "success");
-            init();
-        } else if (data.status === 'cancelled') {
-            // User cancelled folder selection cleanly
-        } else {
-            const manualPath = prompt("Podaj pełną ścieżkę do folderu projektu (np. C:\\projekty\\moj-projekt):", projectPath || '');
-            if (manualPath && manualPath.trim()) {
-                setProjectPathManual(manualPath.trim());
-            }
+        folderPickerCurrentState = data;
+        folderPickerSelectedPath = data.current_path || '';
+        
+        if (pathInput) pathInput.value = data.current_path || '';
+        if (previewEl) previewEl.textContent = data.current_path || 'Brak wyboru';
+        
+        // Up button state
+        if (upBtn) {
+            upBtn.disabled = data.is_root || !data.parent_path;
         }
+        
+        // Render Quick Links
+        renderFolderPickerQuickLinks(data.quick_links || []);
+        
+        // Render Breadcrumbs
+        renderFolderPickerBreadcrumbs(data.breadcrumbs || []);
+        
+        // Render Directories
+        renderFolderPickerDirectories(data.directories || []);
+        
     } catch (e) {
-        console.warn("Backend folder selector failed:", e);
-        const manualPath = prompt("Podaj pełną ścieżkę do folderu projektu (np. C:\\projekty\\moj-projekt):", projectPath || '');
-        if (manualPath && manualPath.trim()) {
-            setProjectPathManual(manualPath.trim());
-        }
-    } finally {
-        if (btn) {
-            btn.innerHTML = originalText;
-            btn.disabled = false;
+        if (listEl) {
+            listEl.innerHTML = `<div style="color: #ef4444; font-size: 0.85rem; padding: 20px; grid-column: 1 / -1; text-align: center;">Błąd ładowania folderu: ${e.message}</div>`;
         }
     }
+}
+
+function renderFolderPickerQuickLinks(links) {
+    const container = document.getElementById('folder-picker-quick-links');
+    if (!container) return;
+    container.innerHTML = '';
+    
+    links.forEach(l => {
+        const chip = document.createElement('button');
+        chip.className = 'folder-quick-chip';
+        let icon = '📁';
+        if (l.icon === 'drive') icon = '💻';
+        else if (l.icon === 'desktop') icon = '🖥️';
+        else if (l.icon === 'documents') icon = '📄';
+        else if (l.icon === 'home') icon = '🏠';
+        else if (l.icon === 'projects') icon = '⚡';
+        
+        chip.innerHTML = `<span>${icon}</span> <span>${l.name}</span>`;
+        chip.title = l.path;
+        chip.onclick = () => loadFolderPickerPath(l.path);
+        container.appendChild(chip);
+    });
+}
+
+function renderFolderPickerBreadcrumbs(crumbs) {
+    const container = document.getElementById('folder-picker-breadcrumbs');
+    if (!container) return;
+    container.innerHTML = '';
+    
+    crumbs.forEach((c, idx) => {
+        if (idx > 0) {
+            const sep = document.createElement('span');
+            sep.className = 'folder-crumb-sep';
+            sep.textContent = '>';
+            container.appendChild(sep);
+        }
+        const btn = document.createElement('button');
+        btn.className = 'folder-crumb-item';
+        btn.textContent = c.name;
+        btn.title = c.path;
+        btn.onclick = () => loadFolderPickerPath(c.path);
+        container.appendChild(btn);
+    });
+}
+
+function renderFolderPickerDirectories(dirs) {
+    const listEl = document.getElementById('folder-picker-list');
+    if (!listEl) return;
+    listEl.innerHTML = '';
+    
+    if (dirs.length === 0) {
+        listEl.innerHTML = '<div style="color: var(--text-muted); font-size: 0.85rem; padding: 20px; grid-column: 1 / -1; text-align: center;">Brak podfolderów w tym katalogu.</div>';
+        return;
+    }
+    
+    dirs.forEach(d => {
+        const item = document.createElement('div');
+        item.className = 'folder-item';
+        item.dataset.path = d.path;
+        item.dataset.name = d.name.toLowerCase();
+        
+        const icon = d.is_drive ? '💻' : '📁';
+        item.innerHTML = `
+            <span class="folder-item-icon">${icon}</span>
+            <span class="folder-item-name" title="${d.name}">${d.name}</span>
+        `;
+        
+        // Single click: select folder
+        item.onclick = () => {
+            document.querySelectorAll('.folder-item').forEach(el => el.classList.remove('selected'));
+            item.classList.add('selected');
+            folderPickerSelectedPath = d.path;
+            const previewEl = document.getElementById('folder-picker-selected-path');
+            if (previewEl) previewEl.textContent = d.path;
+        };
+        
+        // Double click: open folder
+        item.ondblclick = () => {
+            loadFolderPickerPath(d.path);
+        };
+        
+        listEl.appendChild(item);
+    });
+}
+
+function filterFolderPickerList() {
+    const filterInput = document.getElementById('folder-picker-filter-input');
+    const query = filterInput ? filterInput.value.toLowerCase().trim() : '';
+    const items = document.querySelectorAll('.folder-item');
+    
+    items.forEach(item => {
+        const name = item.dataset.name || '';
+        if (!query || name.includes(query)) {
+            item.style.display = 'flex';
+        } else {
+            item.style.display = 'none';
+        }
+    });
+}
+
+function folderPickerGoUp() {
+    if (folderPickerCurrentState.parent_path !== null) {
+        loadFolderPickerPath(folderPickerCurrentState.parent_path);
+    }
+}
+
+function folderPickerGoToInputPath() {
+    const input = document.getElementById('folder-picker-path-input');
+    if (input && input.value.trim()) {
+        loadFolderPickerPath(input.value.trim());
+    }
+}
+
+async function confirmFolderPickerSelection() {
+    const chosenPath = folderPickerSelectedPath || folderPickerCurrentState.current_path;
+    if (!chosenPath) {
+        await showCustomAlert("Wybór folderu", "Wybierz folder z listy lub przejdź do docelowego katalogu.", "warning");
+        return;
+    }
+    
+    closeFolderPickerModal();
+    await setProjectPathManual(chosenPath);
 }
 
 async function setProjectPathManual(path) {
@@ -1711,11 +2193,14 @@ document.addEventListener('keydown', (e) => {
             searchInput.select();
         }
     } else if (e.key === 'Escape') {
+        const folderModal = document.getElementById('folder-picker-modal');
         const editorModal = document.getElementById('skill-editor-modal');
         const repoModal = document.getElementById('repo-modal');
         const vulnModal = document.getElementById('vulnerability-modal');
 
-        if (editorModal && editorModal.classList.contains('active')) {
+        if (folderModal && folderModal.classList.contains('active')) {
+            closeFolderPickerModal();
+        } else if (editorModal && editorModal.classList.contains('active')) {
             closeSkillEditorModal();
         } else if (repoModal && repoModal.classList.contains('active')) {
             toggleRepoModal();

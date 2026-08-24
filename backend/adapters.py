@@ -3,7 +3,10 @@ import json
 import re
 import shutil
 import subprocess
+import logging
 from backend.config import CLI_PATH, CLAUDE_PATH, CREATE_NO_WINDOW
+
+logger = logging.getLogger("skill_adapter")
 
 def get_cli_engine():
     """Detects which CLI engine is available locally (agy has priority, then claude)."""
@@ -22,19 +25,19 @@ def adapt_skill_via_cli(skill_dir, skill_name, target="gemini"):
     """
     skill_md_path = os.path.join(skill_dir, "SKILL.md")
     if not os.path.exists(skill_md_path):
-        print(f"SKILL.md not found at {skill_md_path}. Skipping AI adaptation.")
+        logger.info(f"SKILL.md not found at {skill_md_path}. Skipping AI adaptation.")
         return None
 
     try:
         with open(skill_md_path, "r", encoding="utf-8") as f:
             original_content = f.read()
     except Exception as e:
-        print(f"Error reading SKILL.md: {e}")
+        logger.warning(f"Error reading SKILL.md: {e}")
         return None
 
     engine = get_cli_engine()
     if not engine:
-        print("No local CLI engine (agy/claude) found on path. Skipping AI adaptation.")
+        logger.info("No local CLI engine (agy/claude) found on path. Skipping AI adaptation.")
         return None
 
     if target == "gemini":
@@ -154,11 +157,11 @@ Oto treść oryginalnego SKILL.md:
         if "adapted_md" in data and data["adapted_md"]:
             with open(skill_md_path, "w", encoding="utf-8") as f:
                 f.write(data["adapted_md"])
-            print(f"Successfully adapted SKILL.md for '{skill_name}'.")
+            logger.info(f"Successfully adapted SKILL.md for '{skill_name}'.")
 
         return data.get("hooks")
     except Exception as e:
-        print(f"Error during AI adaptation of skill '{skill_name}': {e}")
+        logger.warning(f"Error during AI adaptation of skill '{skill_name}': {e}")
         return None
 
 def register_hooks(skill_name, target, hooks_config):
@@ -188,9 +191,9 @@ def register_hooks(skill_name, target, hooks_config):
         os.makedirs(os.path.dirname(hooks_path), exist_ok=True)
         with open(hooks_path, "w", encoding="utf-8") as f:
             json.dump(existing, f, indent=2, ensure_ascii=False)
-        print(f"Successfully registered hooks for '{skill_name}' in {hooks_path}.")
+        logger.info(f"Successfully registered hooks for '{skill_name}' in {hooks_path}.")
     except Exception as e:
-        print(f"Error saving hooks.json for target {target}: {e}")
+        logger.error(f"Error saving hooks.json for target {target}: {e}")
 
 def unregister_hooks(skill_name, target):
     """Removes the key skill-{name} from the target hooks.json."""
@@ -213,6 +216,6 @@ def unregister_hooks(skill_name, target):
             del existing[key]
             with open(hooks_path, "w", encoding="utf-8") as f:
                 json.dump(existing, f, indent=2, ensure_ascii=False)
-            print(f"Successfully unregistered hooks for '{skill_name}' from {hooks_path}.")
+            logger.info(f"Successfully unregistered hooks for '{skill_name}' from {hooks_path}.")
     except Exception as e:
-        print(f"Error unregistering hooks for target {target}: {e}")
+        logger.error(f"Error unregistering hooks for target {target}: {e}")

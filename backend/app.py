@@ -3,6 +3,7 @@ import datetime
 import json
 import subprocess
 import logging
+import threading
 import uvicorn
 from fastapi import FastAPI, Query, HTTPException
 from fastapi.responses import FileResponse, HTMLResponse
@@ -14,13 +15,24 @@ logger = logging.getLogger(__name__)
 from pydantic import BaseModel
 from typing import Optional
 
-from backend.config import BASE_DIR, REPO_PATH, CLI_PATH, FRONTEND_DIR
-from backend.repositories import get_repositories, add_repository, remove_repository, update_repository
+from backend.config import BASE_DIR, REPO_PATH, CLI_PATH, FRONTEND_DIR, CREATE_NO_WINDOW
+from backend.repositories import (
+    get_repositories, add_repository, remove_repository, update_repository,
+    fetch_all_repositories_stars, auto_sync_repositories_in_background
+)
 from backend.skills import (
     load_skills, get_installed_skills, install_skill, uninstall_skill,
-    get_installed_metadata, read_installed_skill_content, save_installed_skill_content
+    get_installed_metadata, read_installed_skill_content, save_installed_skill_content,
+    invalidate_skills_cache
 )
 from backend.select_folder import pick_folder
+
+# Inicjalizacja pobierania gwiazdek oraz synchronizacji repozytoriów w tle
+def _background_startup():
+    fetch_all_repositories_stars()
+    auto_sync_repositories_in_background()
+
+threading.Thread(target=_background_startup, daemon=True).start()
 
 app = FastAPI(title="Antigravity Skills Manager")
 
@@ -40,12 +52,40 @@ async def add_no_cache_headers(request, call_next):
     response.headers["Expires"] = "0"
     return response
 
+import sys
+STARTUP_TIMESTAMP = datetime.datetime.now()
+
 # Mount static files folder
 app.mount("/static", StaticFiles(directory=FRONTEND_DIR), name="static")
 
 @app.get("/")
 def get_index():
     return FileResponse(os.path.join(FRONTEND_DIR, "index.html"))
+
+@app.get("/api/diagnostics")
+def api_get_diagnostics():
+    from backend.adapters import get_cli_engine
+    from backend.repositories import load_stars_cache
+    
+    skills = load_skills()
+    repos = get_repositories()
+    installed = get_installed_skills()
+    stars_cache = load_stars_cache()
+    uptime = (datetime.datetime.now() - STARTUP_TIMESTAMP).total_seconds()
+    
+    return {
+        "status": "healthy",
+        "total_skills": len(skills),
+        "repositories_count": len(repos),
+        "installed_gemini_count": len(installed.get("gemini", [])),
+        "installed_claude_count": len(installed.get("claude", [])),
+        "stars_cached_repos": len(stars_cache),
+        "uptime_seconds": round(uptime, 1),
+        "cli_engine": get_cli_engine(),
+        "platform": sys.platform,
+        "python_version": f"{sys.version_info.major}.{sys.version_info.minor}.{sys.version_info.micro}",
+        "timestamp": datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    }
 
 @app.get("/api/skills")
 def api_get_skills():
@@ -96,36 +136,33 @@ def api_validate_project_path(path: str = Query(...)):
 
 def select_folder_native():
     try:
-        import tkinter as tk
-        from tkinter import filedialog
-        root = tk.Tk()
-        root.withdraw()
-        root.attributes("-topmost", True)
-        path = filedialog.askdirectory(title="Wybierz folder projektu lokalnego")
-        root.destroy()
-        if path and os.path.exists(path) and os.path.isdir(path):
-            return os.path.abspath(path)
-    except Exception as e:
-        logger.warning("Tkinter folder picker error: %s", e)
-
-    try:
         ps_code = (
             "[System.Reflection.Assembly]::LoadWithPartialName('System.Windows.Forms') | Out-Null; "
             "$f = New-Object System.Windows.Forms.FolderBrowserDialog; "
             "$f.Description = 'Wybierz folder projektu'; "
+            "$f.ShowNewFolderButton = $true; "
             "if ($f.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) { "
             "  [Console]::WriteLine($f.SelectedPath) "
             "}"
         )
-        cmd = ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", ps_code]
-        res = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8")
+        cmd = ["powershell", "-NoProfile", "-Sta", "-ExecutionPolicy", "Bypass", "-Command", ps_code]
+        res = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", creationflags=CREATE_NO_WINDOW)
         out = res.stdout.strip()
         if out and os.path.exists(out) and os.path.isdir(out):
             return os.path.abspath(out)
+        return None
     except Exception as e:
-        logger.warning("PowerShell folder picker error: %s", e)
+        logger.warning("Folder picker error: %s", e)
+        return None
 
-    return None
+from backend.fs_explorer import browse_directory
+
+@app.get("/api/fs/browse")
+def api_fs_browse(path: Optional[str] = None):
+    try:
+        return browse_directory(path)
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
 
 @app.post("/api/select_project_folder")
 def api_select_project_folder():
@@ -144,27 +181,32 @@ def api_get_repos():
     for r in repos:
         repo_data = dict(r)
         repo_path = r.get("path")
-        scan_json = os.path.join(repo_path, "snyk_scan.json")
-        if os.path.exists(scan_json):
-            try:
-                with open(scan_json, "r", encoding="utf-8") as f:
-                    data = json.load(f)
-                repo_data["snyk_status"] = data.get("status", "clean")
-                repo_data["snyk_scan_time"] = data.get("scan_time", "")
-                
-                total_findings = 0
-                vulnerable_skills_count = 0
-                skills_dict = data.get("skills", {})
-                for sk, sk_data in skills_dict.items():
-                    findings_count = len(sk_data.get("findings", []))
-                    if findings_count > 0 or sk_data.get("status") == "vulnerable":
-                        vulnerable_skills_count += 1
-                        total_findings += findings_count
-                
-                repo_data["snyk_vulnerabilities"] = total_findings
-                repo_data["snyk_vulnerable_skills"] = vulnerable_skills_count
-            except Exception:
-                repo_data["snyk_status"] = "error"
+        if repo_path and os.path.exists(repo_path):
+            scan_json = os.path.join(repo_path, "snyk_scan.json")
+            if os.path.exists(scan_json):
+                try:
+                    with open(scan_json, "r", encoding="utf-8") as f:
+                        data = json.load(f)
+                    repo_data["snyk_status"] = data.get("status", "clean")
+                    repo_data["snyk_scan_time"] = data.get("scan_time", "")
+                    
+                    total_findings = 0
+                    vulnerable_skills_count = 0
+                    skills_dict = data.get("skills", {})
+                    for sk, sk_data in skills_dict.items():
+                        findings_count = len(sk_data.get("findings", []))
+                        if findings_count > 0 or sk_data.get("status") == "vulnerable":
+                            vulnerable_skills_count += 1
+                            total_findings += findings_count
+                    
+                    repo_data["snyk_vulnerabilities"] = total_findings
+                    repo_data["snyk_vulnerable_skills"] = vulnerable_skills_count
+                except Exception:
+                    repo_data["snyk_status"] = "error"
+                    repo_data["snyk_vulnerabilities"] = 0
+                    repo_data["snyk_vulnerable_skills"] = 0
+            else:
+                repo_data["snyk_status"] = "not_scanned"
                 repo_data["snyk_vulnerabilities"] = 0
                 repo_data["snyk_vulnerable_skills"] = 0
         else:
@@ -212,6 +254,15 @@ def api_post_update_repository(name: str = Query(...)):
         return {"status": "success", "message": "Repository updated successfully", "output": output_msg}
     except ValueError as e:
         raise HTTPException(status_code=404, detail=str(e))
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+@app.post("/api/repositories/refresh_stars")
+def api_refresh_stars():
+    try:
+        fetch_all_repositories_stars()
+        invalidate_skills_cache()
+        return {"status": "success", "message": "GitHub stars refreshed successfully"}
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 
@@ -270,10 +321,10 @@ def api_open_folder(path: str = Query(...)):
                 relative_path = "/".join(parts[1:])
                 break
                 
-    abs_repo = os.path.abspath(repo_path)
-    full_path = os.path.abspath(os.path.join(repo_path, relative_path))
+    abs_repo = os.path.realpath(repo_path)
+    full_path = os.path.realpath(os.path.join(repo_path, relative_path))
     
-    if not full_path.startswith(abs_repo):
+    if not (full_path == abs_repo or full_path.startswith(abs_repo + os.sep)):
         raise HTTPException(status_code=403, detail="Dostęp zabroniony")
         
     if not os.path.exists(full_path):
@@ -317,10 +368,10 @@ def explore_path(path: str = ""):
                 relative_path = "/".join(parts[1:])
                 break
                 
-    abs_repo = os.path.abspath(repo_path)
-    full_path = os.path.abspath(os.path.join(repo_path, relative_path))
+    abs_repo = os.path.realpath(repo_path)
+    full_path = os.path.realpath(os.path.join(repo_path, relative_path))
     
-    if not full_path.startswith(abs_repo):
+    if not (full_path == abs_repo or full_path.startswith(abs_repo + os.sep)):
         raise HTTPException(status_code=403, detail="Dostęp zabroniony")
         
     if not os.path.exists(full_path):

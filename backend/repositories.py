@@ -7,7 +7,91 @@ import urllib.request
 import zipfile
 import io
 import shutil
-from backend.config import BASE_DIR, REPO_PATH, REPOS_CONFIG_PATH, REPOS_DIR, VERSIONS_CACHE_PATH, CREATE_NO_WINDOW, safe_remove
+from backend.config import (
+    BASE_DIR, REPO_PATH, REPOS_CONFIG_PATH, REPOS_DIR, 
+    VERSIONS_CACHE_PATH, STARS_CACHE_PATH, CREATE_NO_WINDOW, safe_remove
+)
+
+def get_github_repo_stars(owner: str, repo: str) -> int | None:
+    """Pobiera liczbę gwiazdek repozytorium z GitHub API z obsługą Rate Limit."""
+    if not owner or not repo:
+        return None
+    api_url = f"https://api.github.com/repos/{owner}/{repo}"
+    req = urllib.request.Request(api_url, headers={"User-Agent": "AntigravitySkillsManager"})
+    try:
+        with urllib.request.urlopen(req, timeout=10) as resp:
+            if resp.status == 200:
+                data = json.loads(resp.read().decode("utf-8"))
+                return data.get("stargazers_count")
+    except urllib.error.HTTPError as e:
+        if e.code == 403:
+            return None
+    except Exception:
+        pass
+    return None
+
+def load_stars_cache() -> dict:
+    if os.path.exists(STARS_CACHE_PATH):
+        try:
+            with open(STARS_CACHE_PATH, "r", encoding="utf-8") as f:
+                return json.load(f)
+        except Exception:
+            pass
+    return {}
+
+def save_stars_cache(cache: dict):
+    try:
+        os.makedirs(os.path.dirname(STARS_CACHE_PATH), exist_ok=True)
+        with open(STARS_CACHE_PATH, "w", encoding="utf-8") as f:
+            json.dump(cache, f, indent=2, ensure_ascii=False)
+    except Exception:
+        pass
+
+def get_cached_stars_for_repo(url: str) -> int:
+    owner, repo_name = parse_github_repo_info(url)
+    if not owner or not repo_name:
+        return 0
+    key = f"{owner}/{repo_name}".lower()
+    cache = load_stars_cache()
+    item = cache.get(key)
+    if item and isinstance(item, dict):
+        return item.get("stars", 0)
+    elif isinstance(item, int):
+        return item
+    return 0
+
+def fetch_all_repositories_stars():
+    """Pobiera w tle i aktualizuje gwiazdki dla wszystkich repozytoriów."""
+    repos = get_repositories()
+    cache = load_stars_cache()
+    now_ts = datetime.datetime.now().timestamp()
+    updated = False
+
+    for r in repos:
+        url = r.get("url")
+        owner, repo_name = parse_github_repo_info(url)
+        if not owner or not repo_name:
+            continue
+        key = f"{owner}/{repo_name}".lower()
+        cached = cache.get(key)
+        
+        # TTL 12 hours (43200s)
+        if cached and isinstance(cached, dict):
+            last_ts = cached.get("updated_ts", 0)
+            if now_ts - last_ts < 43200 and cached.get("stars") is not None:
+                continue
+
+        stars = get_github_repo_stars(owner, repo_name)
+        if stars is not None:
+            cache[key] = {
+                "stars": stars,
+                "updated_ts": now_ts,
+                "updated_at": datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+            }
+            updated = True
+
+    if updated:
+        save_stars_cache(cache)
 
 def is_git_available():
     try:
@@ -59,6 +143,7 @@ def download_and_extract_github_zip(owner, repo, repo_path, branch="main"):
 
     os.makedirs(repo_path, exist_ok=True)
 
+    canonical_repo = os.path.realpath(repo_path)
     with zipfile.ZipFile(io.BytesIO(zip_bytes)) as zf:
         namelist = zf.namelist()
         if not namelist:
@@ -74,6 +159,10 @@ def download_and_extract_github_zip(owner, repo, repo_path, branch="main"):
                 continue
                 
             target_path = os.path.join(repo_path, rel_path)
+            canonical_target = os.path.realpath(target_path)
+            if not (canonical_target == canonical_repo or canonical_target.startswith(canonical_repo + os.sep)):
+                continue  # Ochrona przed atakiem Zip-Slip
+                
             if member.is_dir():
                 os.makedirs(target_path, exist_ok=True)
             else:
@@ -239,6 +328,11 @@ def run_snyk_scan(repo_path):
     except Exception as e:
         print(f"Error writing snyk_scan.json: {e}")
 
+from backend.config import (
+    BASE_DIR, REPO_PATH, REPOS_CONFIG_PATH, REPOS_DIR, 
+    VERSIONS_CACHE_PATH, STARS_CACHE_PATH, CREATE_NO_WINDOW, get_resource_path, safe_remove
+)
+
 DEFAULT_REPOSITORIES = [
     {
         "name": "agentic-awesome-skills",
@@ -280,52 +374,166 @@ DEFAULT_REPOSITORIES = [
         "name": "coreyhaines31-marketing-skills",
         "url": "https://github.com/coreyhaines31/marketingskills.git",
         "path": os.path.join(REPOS_DIR, "coreyhaines31-marketing-skills")
+    },
+    {
+        "name": "davila7-skills",
+        "url": "https://github.com/davila7/claude-code-templates.git",
+        "path": os.path.join(REPOS_DIR, "davila7-skills")
+    },
+    {
+        "name": "mvanhorn-last30days",
+        "url": "https://github.com/mvanhorn/last30days-skill.git",
+        "path": os.path.join(REPOS_DIR, "mvanhorn-last30days")
+    },
+    {
+        "name": "handoff-skill",
+        "url": "https://github.com/simplybychris/handoff-skill.git",
+        "path": os.path.join(REPOS_DIR, "handoff-skill")
+    },
+    {
+        "name": "davidondrej-skills",
+        "url": "https://github.com/davidondrej/skills.git",
+        "path": os.path.join(REPOS_DIR, "davidondrej-skills")
+    },
+    {
+        "name": "impeccable-skills",
+        "url": "https://github.com/pbakaus/impeccable.git",
+        "path": os.path.join(REPOS_DIR, "impeccable-skills")
+    },
+    {
+        "name": "eigent-skills",
+        "url": "https://github.com/eigent-ai/eigent.git",
+        "path": os.path.join(REPOS_DIR, "eigent-skills")
     }
 ]
 
-def get_repositories():
-    if not os.path.exists(REPOS_CONFIG_PATH):
-        repos = DEFAULT_REPOSITORIES
-        os.makedirs(os.path.dirname(REPOS_CONFIG_PATH), exist_ok=True)
+def resolve_repo_path(repo_name: str, configured_path: str = None) -> str:
+    """Rozwiązuje ścieżkę do repozytorium wyłącznie w obrębie własnego katalogu roboczego (BASE_DIR)."""
+    base_name = os.path.basename(configured_path) if configured_path else repo_name
+    
+    candidates = []
+    if configured_path:
+        if os.path.isabs(configured_path):
+            candidates.append(configured_path)
+        else:
+            candidates.append(os.path.join(BASE_DIR, configured_path))
+    
+    candidates.append(os.path.join(BASE_DIR, "repositories", base_name))
+    candidates.append(os.path.join(BASE_DIR, "cloned_repos", base_name))
+    candidates.append(os.path.join(REPOS_DIR, base_name))
+    
+    for cand in candidates:
+        if cand and os.path.exists(cand) and os.path.isdir(cand):
+            return os.path.abspath(cand)
+            
+    return os.path.join(REPOS_DIR, base_name)
+
+def ensure_repository_cloned(url: str, repo_dest: str) -> bool:
+    """Upewnia się, że repozytorium jest pobrane/sklonowane lokalnie do repo_dest."""
+    if os.path.exists(repo_dest) and os.listdir(repo_dest):
+        return True
+        
+    os.makedirs(os.path.dirname(repo_dest), exist_ok=True)
+    cloned_ok = False
+    if is_git_available():
         try:
-            with open(REPOS_CONFIG_PATH, "w", encoding="utf-8") as f:
-                json.dump(repos, f, indent=2, ensure_ascii=False)
+            res = subprocess.run(["git", "clone", url, repo_dest], capture_output=True, text=True, creationflags=CREATE_NO_WINDOW)
+            if res.returncode == 0:
+                cloned_ok = True
         except Exception:
             pass
-        return repos
-        
-    try:
-        with open(REPOS_CONFIG_PATH, "r", encoding="utf-8") as f:
-            repos = json.load(f)
-            
-        updated = False
-        for r in repos:
-            p = r.get("path")
-            if not p or not os.path.exists(p):
-                base_name = os.path.basename(p) if p else r.get("name")
-                dev_path = os.path.join(BASE_DIR, "repositories", base_name)
-                cloned_path = os.path.join(REPOS_DIR, base_name)
-                
-                if os.path.exists(dev_path):
-                    r["path"] = dev_path
-                    updated = True
-                elif os.path.exists(cloned_path):
-                    r["path"] = cloned_path
-                    updated = True
-                else:
-                    r["path"] = cloned_path
-                    updated = True
 
-        if updated:
+    if not cloned_ok:
+        owner, repo_name_gh = parse_github_repo_info(url)
+        if owner and repo_name_gh:
             try:
-                with open(REPOS_CONFIG_PATH, "w", encoding="utf-8") as f:
-                    json.dump(repos, f, indent=2, ensure_ascii=False)
+                remote_sha, branch = get_remote_github_commit_sha(owner, repo_name_gh)
+                download_and_extract_github_zip(owner, repo_name_gh, repo_dest, branch=branch or "main")
+                if remote_sha:
+                    try:
+                        with open(os.path.join(repo_dest, "repo_info.json"), "w", encoding="utf-8") as f:
+                            json.dump({"commit_sha": remote_sha, "updated_at": datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")}, f, indent=2)
+                    except Exception:
+                        pass
+                return True
             except Exception:
-                pass
-                
-        return repos
+                return False
+        else:
+            return False
+            
+    return True
+
+def auto_sync_repositories_in_background():
+    """W tle upewnia się, że wszystkie zarejestrowane repozytoria są pobrane lokalnie."""
+    repos = get_repositories()
+    for r in repos:
+        p = r.get("path")
+        url = r.get("url")
+        if not p or not os.path.exists(p) or not os.listdir(p):
+            target_path = resolve_repo_path(r.get("name"), p)
+            if url:
+                ensure_repository_cloned(url, target_path)
+
+def get_repositories():
+    repos = None
+    
+    # 1. Sprawdź REPOS_CONFIG_PATH w DATA_DIR
+    if os.path.exists(REPOS_CONFIG_PATH):
+        try:
+            with open(REPOS_CONFIG_PATH, "r", encoding="utf-8") as f:
+                repos = json.load(f)
+        except Exception:
+            repos = None
+
+    # 2. Jeśli brak, sprawdź bundled repositories.json lub w BASE_DIR
+    if not repos:
+        fallback_candidates = [
+            get_resource_path("repositories.json"),
+            os.path.join(BASE_DIR, "repositories.json"),
+            os.path.join(os.path.dirname(BASE_DIR), "repositories.json")
+        ]
+        for candidate in fallback_candidates:
+            if os.path.exists(candidate):
+                try:
+                    with open(candidate, "r", encoding="utf-8") as f:
+                        repos = json.load(f)
+                        if repos:
+                            break
+                except Exception:
+                    pass
+
+    if not repos:
+        repos = [dict(r) for r in DEFAULT_REPOSITORIES]
+
+    # 3. Scal brakujące repozytoria z domyślnych (aby żadne nie zniknęło)
+    existing_names = {r.get("name") for r in repos if r.get("name")}
+    existing_urls = {r.get("url") for r in repos if r.get("url")}
+    
+    for def_r in DEFAULT_REPOSITORIES:
+        if def_r.get("name") not in existing_names and def_r.get("url") not in existing_urls:
+            repos.append(dict(def_r))
+
+    # 4. Normalizacja ścieżek z użyciem inteligentnego resolvera
+    updated = False
+    for r in repos:
+        p = r.get("path")
+        name = r.get("name")
+        resolved = resolve_repo_path(name, p)
+        if resolved and r.get("path") != resolved:
+            r["path"] = resolved
+            updated = True
+
+        r["stars"] = get_cached_stars_for_repo(r.get("url", ""))
+
+    # 5. Zapis do REPOS_CONFIG_PATH
+    try:
+        os.makedirs(os.path.dirname(REPOS_CONFIG_PATH), exist_ok=True)
+        with open(REPOS_CONFIG_PATH, "w", encoding="utf-8") as f:
+            json.dump(repos, f, indent=2, ensure_ascii=False)
     except Exception:
-        return DEFAULT_REPOSITORIES
+        pass
+            
+    return repos
 
 def add_repository(url, name=None):
     if not name:

@@ -1,29 +1,56 @@
 # 🚀 Antigravity & Claude AI Skills Manager
 
-> **Menedżer Umiejętności (Skills Manager)** dla asystentów agentowych AI — **Google Antigravity CLI (agy)** oraz **Claude AI (Claude Code / Claude Desktop)**.
+> **Zaawansowany Menedżer Umiejętności (Supermanager & SecOps)** dla asystentów agentowych AI — **Google Antigravity CLI (`agy`)** oraz **Claude AI (`Claude Code` / `Claude Desktop`)**.
+> 
+> *Full-featured dual-agent skill catalog, security guardrails, custom stacks, and 3-way merge updater.*
 
-Pozwala na szybkie przeglądanie, wyszukiwanie, instalowanie, odinstalowywanie, edycję oraz bezpieczne aktualizowanie pakietów umiejętności (*skills*) z zachowaniem autorskich zmian użytkownika.
+[![License: MIT](https://img.shields.io/badge/License-MIT-purple.svg)](LICENSE)
+[![Python 3.10+](https://img.shields.io/badge/python-3.10+-blue.svg)](https://www.python.org/downloads/)
+[![FastAPI](https://img.shields.io/badge/FastAPI-0.115+-009688.svg)](https://fastapi.tiangolo.com)
+[![i18n: PL & EN](https://img.shields.io/badge/i18n-PL%20%7C%20EN-green.svg)](#-pełna-dwujęzyczność-i18n--internationalization)
+
+Aplikacja pozwala na błyskawiczne przeglądanie, wyszukiwanie (scoring wielosłowny AND), instalację jednym kliknięciem, audyt bezpieczeństwa (Snyk & Trust Score), zarządzanie regułami agentów (Guardrails), instalację zestawów narzędzi (Skill Bundles) oraz bezpieczną aktualizację z zachowaniem autorskich zmian użytkownika (3-Way Merge).
 
 ---
 
 ## ⚡ Główne Funkcje
 
-* **Podwójne Wsparcie dla Środowisk AI**:
-  * **Google Gemini / Antigravity CLI (`agy`)**: Instalacja skilli w katalogu `%USERPROFILE%\.gemini\antigravity-cli\skills\`.
-  * **Claude AI (Claude Code & Desktop)**: Instalacja skilli w katalogu `%USERPROFILE%\.claude\skills\`.
-* **Wsparcie dla Projektów Lokalnych**:
-  * Wybór docelowej lokalizacji instalacji: w folderze konkretnego projektu (`.agents/skills` lub `.claude/skills`) albo w systemie globalnym.
-  * Automatyczne zliczanie i przełączanie zakładek statusu (*Zainstalowane*, *W projekcie*, *Globalnie*).
-* **Algorytm 3-Way Merge (`✏️ Zmiany własne`)**:
-  * Podczasa aktualizacji skilli system wykorzystuje algorytm scalania 3-way merge (`difflib.SequenceMatcher`), który zachowuje autorskie modyfikacje wprowadzone przez użytkownika w plikach `SKILL.md`.
-* **Asynchroniczna Adaptacja AI (Non-Blocking AI CLI)**:
-  * Instalacja wykonuje się natychmiastowo (<0.05 s), a dostosowywanie poleceń powłoki pod system Windows/Unix przez agenta AI zachodzi asynchronicznie w tle.
-* **Automatyczny Audyt Bezpieczeństwa (Snyk & AST Scanner)**:
-  * Program automatycznie uruchamia w tle skaner Snyk (`uvx snyk-agent-scan@latest`) przy każdym dodaniu lub aktualizacji repozytorium skilli.
-  * Posiada wbudowany awaryjny skaner statyczny (AST), który zawsze skanuje instrukcje pod kątem niebezpiecznych komend (`curl | sh`, `rm -rf`, `chmod 777`) oraz wycieków kluczy API/sekretów.
-* **Natywna Aplikacja Desktopowa oraz Serwer Web**:
-  * Uruchamianie w oknie aplikacji natywnej (`pywebview`) lub w przeglądarce WWW.
-  * Skróty klawiszowe dla Power Userów (`/` – szybkie wyszukiwanie, `Esc` – zamykanie okien / czyszczenie).
+### 🤖 Podwójne Wsparcie dla Ekosystemów AI
+- **Google Gemini / Antigravity CLI (`agy`)**: Instalacja skilli w katalogu `%USERPROFILE%\.gemini\antigravity-cli\skills\`.
+- **Claude AI (`Claude Code` & Desktop)**: Instalacja skilli w katalogu `%USERPROFILE%\.claude\skills\`.
+- Szybki przełącznik systemów `[Gemini (agy)]` / `[Claude (Claude Code)]` na bieżąco filtruje i wizualizuje stan instalacji.
+
+### 🌐 Pełna Dwujęzyczność (i18n / PL & EN)
+- **Automatyczna detekcja języka**: Aplikacja wykrywa język przeglądarki (`navigator.language`) — dla języka polskiego uruchamia się w wersji `PL`, dla pozostałych domyślnie w wersji `EN`.
+- **Przełącznik w nagłówku**: Wygodny selektor `[PL] [EN]` z trwałym zapisem wyboru w `localStorage`.
+- **Prezentacja kategorii**: Automatyczne tłumaczenie kategorii w widoku (np. *Programowanie & Kod* ➔ *Programming & Code*, *AI & Agentowe* ➔ *AI & Agentic*).
+- **100% przetłumaczonego interfejsu**: Etykiety, filtry, odznaki, 7 okien modalnych, komunikaty o błędach i powiadomienia Toast.
+
+### 📁 Wsparcie dla Projektów Lokalnych (Project Context)
+- Przełączanie między instalacją **globalną** a **wskazanym projektem lokalnym** (`.agents/skills` lub `.claude/skills`).
+- Wbudowany eksplorator folderów z szybkimi skrótami (Desktop, Dokumenty, Dyski, Projekty) i walidacją ścieżek.
+- Filtry statusów: *Wszystkie*, *Zainstalowane*, *W projekcie*, *Globalnie*, *Niezainstalowane*, *Do aktualizacji*, *Uwaga: podatność!*, *Skille bez podatności*.
+
+### 🛡️ Bezpieczeństwo, Trust Score & SecOps Guardrails
+- **Wskaźnik Zaufania (Trust Score)**: Każdy skill otrzymuje punktową ocenę bezpieczeństwa (🟢 Bezpieczny `0-15`, 🟡 Skrypty powłoki `16-45`, 🔴 Zagrożenie `46+`).
+- **Detekcja Zagrożeń (Static Security Audit)**: Wykrywanie prompt injection, jailbreaków, wycieków tokenów API/sekretów oraz ryzykownych poleceń powłoki (`rm -rf`, `curl | sh`, `powershell IEX`).
+- **Integracja ze skanerem Snyk®**: Automatyczne skanowanie repozytoriów w tle (`uvx snyk-agent-scan@latest`) z podglądem wykrytych podatności CVE.
+- **Strażnik Reguł (Guardrails)**: Zarządzanie twardymi politykami pracy agentów AI (np. blokada samowolnego `git commit/push`, zamykanie procesów serwerowych, bezpieczne renderowanie szablonów).
+
+### 📦 Pakiety i Stosy Narzędzi (Skill Bundles)
+- Predefiniowane pakiety narzędzi gotowe do instalacji jednym kliknięciem:
+  - **Fullstack Web & UI Stack** (`frontend-design`, `impeccable`, `ui-ux-pro-max-skills`)
+  - **Python 3.12+ & AI Agent Stack** (`python-pro`, `007`, `taste-skills`)
+  - **DevOps & Cloud Superpowers** (`obra-superpowers-skills`, `security-auditor`)
+- **Zapisywanie własnych stosów**: Możliwość zapisania aktualnie aktywnego zestawu narzędzi jako profil wielokrotnego użytku.
+
+### ➕ Kreator Skilli (Skill Crafter) & Edytor SKILL.md
+- **Skill Crafter**: Formularz tworzenia nowych skilli z automatycznym generowaniem nagłówka YAML frontmatter, kategoryzacją, triggerami i instrukcjami.
+- **Wbudowany edytor Markdown**: Bezpośrednia edycja plików `SKILL.md` w aplikacji ze skrótem `Ctrl+S`, licznikiem znaków i kopiowaniem ścieżki.
+
+### ✏️ 3-Way Merge i Masowe Operacje (Batch Actions)
+- **3-Way Merge Updater**: Podczas aktualizacji skilla algorytm scalający (`difflib.SequenceMatcher`) automatycznie integruje nowości z repozytorium, chroniąc autorskie modyfikacje użytkownika.
+- **Masowa Deinstalacja (Batch Uninstall)**: Zaznaczanie wielu skilli jednocześnie za pomocą checkboxów z animowanym paskiem postępu.
 
 ---
 
@@ -33,32 +60,32 @@ Pozwala na szybkie przeglądanie, wyszukiwanie, instalowanie, odinstalowywanie, 
 * **Python 3.10+** (zaznacz opcję *Add Python to PATH* podczas instalacji).
 * Opcjonalnie: `uv` (błyskawiczny menedżer pakietów Python).
 
-### 2. Szybkie uruchomienie
+### 2. Uruchomienie
 
-#### A. Wersja Desktop (Zalecana dla Windows)
-Uruchom plik `run_desktop.bat` lub wpisz w terminalu:
+#### A. Wersja Desktop (Natywne okno Windows)
+Uruchom plik `run_desktop.bat` lub wpisz w konsoli:
 ```bash
 python desktop.py
 ```
-Aplikacja automatycznie znajdzie wolny port TCP, uruchomi serwer FastAPI w tle i otworzy natywne okno desktopowe.
+Aplikacja znajdzie wolny port TCP, uruchomi w tle serwer FastAPI i wyświetli eleganckie okno `pywebview`.
 
-#### B. Wersja Serwer Web (Przeglądarka)
-Uruchom plik `run.bat` lub wpisz w terminalu:
+#### B. Wersja Przeglądarkowa (Web Server)
+Uruchom plik `run.bat` lub wpisz:
 ```bash
 python backend/app.py
 ```
-Następnie otwórz w przeglądarce adres:  
+Następnie otwórz w przeglądarce:  
 👉 **[http://localhost:8000](http://localhost:8000)**
 
 ---
 
-## 📦 Budowanie Wersji Samodzielnej (.EXE)
+## ⌨️ Skróty Klawiszowe
 
-Aplikację można skompilować do pojedynczego pliku wykonywalnego `dist/AntigravitySkillsManager.exe` za pomocą PyInstaller:
-
-```bash
-python build_exe.py
-```
+| Skrót | Akcja |
+| :--- | :--- |
+| `/` | Błyskawiczne przejście do pola wyszukiwania |
+| `Escape` | Zamknięcie aktywnego okna modalnego lub wyczyszczenie wyszukiwania |
+| `Ctrl + S` | Szybki zapis zmian w edytorze `SKILL.md` |
 
 ---
 
@@ -66,31 +93,64 @@ python build_exe.py
 
 ```text
 SKILLE/
-├── backend/                  # Serwer FastAPI & logika biznesowa
-│   ├── app.py                # Endpointy REST API, middleware & routing
-│   ├── skills.py             # Pobieranie, 3-way merge, instalacja skilli & cache
-│   ├── repositories.py       # Klonowanie git, pobieranie ZIP & audyt Snyk
-│   ├── adapters.py           # Adaptacja CLI dla agy / claude code
-│   └── config.py             # Zmienne środowiskowe & mapowanie kategorii
-├── frontend/                 # Interfejs użytkownika (Industrial Developer Design)
-│   ├── index.html            # Główny widok katalogu z semantyką ARIA
-│   ├── styles.css            # Zmienne design tokenów, ciemny motyw 60fps
-│   └── app.js                # Obsługa DOM, filtrowanie, edytor SKILL.md
-├── desktop.py                # Wrapper natywnego okna pywebview
-├── build_exe.py              # Skrypt kompilacji do PyInstaller EXE
-├── LICENSE                   # Licencja MIT
-└── README.md
+├── backend/                      # Logika serwerowa (FastAPI)
+│   ├── app.py                    # Endpointy REST API, middleware, routing i statyki
+│   ├── skills.py                 # Skanowanie, 3-way merge, instalacja i synchronizacja
+│   ├── repositories.py           # Obsługa repozytoriów git, klonowanie, gwiazdki GitHub, Snyk
+│   ├── profiles.py               # Obsługa pakietów skilli (Skill Bundles & Stacks)
+│   ├── rules_guard.py            # Strażnik reguł agentów AI (SecOps & Guardrails)
+│   ├── security.py               # Audyt statyczny, kalkulacja Trust Score & reguły podatności
+│   ├── adapters.py               # Asynchroniczna adaptacja skryptów powłoki pod OS
+│   └── config.py                 # Konfiguracja środowiska, ścieżki i mapowanie kategorii
+├── frontend/                     # Interfejs WWW & Desktop
+│   ├── index.html                # Główny szablon z semantyką ARIA i znacznikami i18n
+│   ├── styles.css                # Style, design tokeny, ciemny motyw, animacje 60fps
+│   ├── app.js                    # Logika UI, dynamiczne renderowanie, filtry, okna dialogowe
+│   └── i18n.js                   # Moduł internacjonalizacji (słowniki PL/EN, detekcja, switch)
+├── tests/                        # Testy jednostkowe i integracyjne
+│   ├── test_profiles_and_guardrails.py  # Testy profili i strażnika reguł
+│   ├── test_security_analyzer.py        # Testy analizatora bezpieczeństwa i Trust Score
+│   └── test_search_algorithm.js         # Testy algorytmu scoringu wyszukiwania (AND)
+├── profiles.json                 # Baza profili i pakietów narzędzi
+├── repositories.json             # Rejestr repozytoriów skilli ze statystykami gwiazdek
+├── desktop.py                    # Wrapper desktopowy z oknem pywebview
+├── build_exe.py                  # Skrypt kompilacji do formatu .EXE
+├── LICENSE                       # Licencja MIT
+└── README.md                     # Dokumentacja projektu
 ```
 
 ---
 
-## ⚖️ Zastrzeżenia Prawne & Znaki Towarowe (Noty Prawne)
+## 🧪 Testy
 
-- **Snyk®**: Nazwa, marka oraz znaki towarowe *Snyk* należą do firmy **Snyk Limited**. Niniejszy projekt jest niezależnym oprogramowaniem typu open-source i **nie jest** oficjalnie powiązany, sponsorowany ani zatwierdzony przez Snyk Limited. Integracja ze skanerem automatycznie wykorzystuje publicznie dostępne narzędzia CLI (`snyk-agent-scan`). Użytkownik korzystający ze skanera Snyk jest odpowiedzialny za przestrzeganie regulaminu oraz warunków świadczenia usług Snyk Limited.
-- **Google Antigravity / Gemini & Anthropic Claude**: Nazwy i znaki *Google*, *Gemini*, *Anthropic*, *Claude* oraz *Claude Code* należą odpowiednio do Google LLC oraz Anthropic PBC.
+Uruchomienie pełnego zestawu testów backendu:
+```bash
+python -m unittest discover tests
+```
+
+Weryfikacja składni JavaScript:
+```bash
+node --check frontend/i18n.js && node --check frontend/app.js
+```
+
+---
+
+## 📦 Kompilacja do Pliku .EXE
+
+Aplikację można spakować do samodzielnego pliku wykonywalnego Windows (`dist/AntigravitySkillsManager.exe`):
+```bash
+python build_exe.py
+```
+
+---
+
+## ⚖️ Noty Prawne i Znaki Towarowe
+
+- **Snyk®**: Nazwa oraz znak towarowy *Snyk* należą do firmy **Snyk Limited**. Niniejszy projekt jest niezależnym oprogramowaniem open-source i nie jest powiązany z firmą Snyk Limited.
+- **Google Antigravity / Gemini & Anthropic Claude**: Nazwy i znaki *Google*, *Gemini*, *Anthropic*, *Claude* oraz *Claude Code* należą do ich odpowiednich właścicieli (Google LLC oraz Anthropic PBC).
 
 ---
 
 ## 📄 Licencja
 
-Projekt jest udostępniany na licencji **[MIT](LICENSE)**.
+Projekt udostępniany jest na licencji **[MIT](LICENSE)**.

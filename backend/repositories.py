@@ -244,20 +244,26 @@ def check_skill_vulnerabilities(skill_dir):
         
     return findings
 
+ACTIVE_SCANS = set()
+ACTIVE_SCANS_LOCK = threading.Lock()
+
+def is_repo_scanning(repo_path):
+    with ACTIVE_SCANS_LOCK:
+        return os.path.abspath(repo_path) in ACTIVE_SCANS
+
 def write_initial_scan_status(repo_path, status):
-    scan_json = os.path.join(repo_path, "snyk_scan.json")
-    data = {
-        "status": status,
-        "scan_time": datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
-        "skills": {}
-    }
-    try:
-        with open(scan_json, "w", encoding="utf-8") as f:
-            json.dump(data, f, indent=2, ensure_ascii=False)
-    except Exception:
-        pass
+    abs_path = os.path.abspath(repo_path)
+    with ACTIVE_SCANS_LOCK:
+        if status == "scanning":
+            ACTIVE_SCANS.add(abs_path)
+        else:
+            ACTIVE_SCANS.discard(abs_path)
 
 def run_snyk_scan(repo_path):
+    abs_path = os.path.abspath(repo_path)
+    with ACTIVE_SCANS_LOCK:
+        ACTIVE_SCANS.add(abs_path)
+        
     log_path = os.path.join(repo_path, "snyk_scan.log")
     scan_json = os.path.join(repo_path, "snyk_scan.json")
     
@@ -265,68 +271,81 @@ def run_snyk_scan(repo_path):
     skills_data = {}
     
     try:
-        cmd = ["uvx", "snyk-agent-scan@latest", "--skills", repo_path]
-        env = os.environ.copy()
-        res = subprocess.run(
-            cmd,
-            cwd=repo_path,
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            env=env,
-            timeout=120,
-            creationflags=CREATE_NO_WINDOW
-        )
-        with open(log_path, "w", encoding="utf-8") as f:
-            f.write(f"--- SNYK AGENT SCAN LOG ({datetime.datetime.now().strftime('%Y-%m-%d %H:%M:%S')}) ---\n")
-            f.write(f"Command: {' '.join(cmd)}\n")
-            f.write(f"Return Code: {res.returncode}\n\n")
-            f.write("--- STDOUT ---\n")
-            f.write(res.stdout)
-            f.write("\n--- STDERR ---\n")
-            f.write(res.stderr)
-            
-    except Exception as e:
+        # Only invoke external Snyk CLI if an explicit SNYK_TOKEN is provided in environment
+        snyk_token = os.environ.get("SNYK_TOKEN")
+        if snyk_token:
+            try:
+                cmd = ["uvx", "snyk-agent-scan@latest", "--skills", repo_path]
+                env = os.environ.copy()
+                res = subprocess.run(
+                    cmd,
+                    cwd=repo_path,
+                    capture_output=True,
+                    text=True,
+                    encoding="utf-8",
+                    env=env,
+                    timeout=60,
+                    creationflags=CREATE_NO_WINDOW
+                )
+                with open(log_path, "w", encoding="utf-8") as f:
+                    f.write(f"--- SNYK AGENT SCAN LOG ({datetime.datetime.now().strftime('%Y-%m-%d %H:%M:%S')}) ---\n")
+                    f.write(f"Command: {' '.join(cmd)}\n")
+                    f.write(f"Return Code: {res.returncode}\n\n")
+                    f.write("--- STDOUT ---\n")
+                    f.write(res.stdout)
+                    f.write("\n--- STDERR ---\n")
+                    f.write(res.stderr)
+            except Exception as e:
+                try:
+                    with open(log_path, "w", encoding="utf-8") as f:
+                        f.write(f"Snyk scan execution failed: {str(e)}\n")
+                except Exception:
+                    pass
+        else:
+            try:
+                with open(log_path, "w", encoding="utf-8") as f:
+                    f.write(f"--- LOCAL SECURITY AUDIT LOG ({datetime.datetime.now().strftime('%Y-%m-%d %H:%M:%S')}) ---\n")
+                    f.write("Zmienna SNYK_TOKEN nie jest ustawiona. Użyto wbudowanego, szybkiego analizatora bezpieczeństwa skilli.\n")
+            except Exception:
+                pass
+
         try:
-            with open(log_path, "w", encoding="utf-8") as f:
-                f.write(f"Snyk scan execution failed: {str(e)}")
-        except Exception:
-            pass
-
-    try:
-        for root, dirs, files in os.walk(repo_path):
-            dirs[:] = [d for d in dirs if d not in ['.git', '.claude', '.gemini', 'node_modules', 'venv', '__pycache__']]
-            
-            skill_md_name = None
-            for f in files:
-                if f.lower() == "skill.md":
-                    skill_md_name = f
-                    break
-                    
-            if skill_md_name:
-                skill_dir = root
-                skill_name = os.path.basename(skill_dir)
-                findings = check_skill_vulnerabilities(skill_dir)
+            for root, dirs, files in os.walk(repo_path):
+                dirs[:] = [d for d in dirs if d not in ['.git', '.claude', '.gemini', 'node_modules', 'venv', '__pycache__']]
                 
-                skills_data[skill_name] = {
-                    "status": "vulnerable" if findings else "clean",
-                    "findings": findings
-                }
-                if findings:
-                    status = "vulnerable"
-    except Exception as e:
-        print(f"Error executing static local audit: {e}")
+                skill_md_name = None
+                for f in files:
+                    if f.lower() == "skill.md":
+                        skill_md_name = f
+                        break
+                        
+                if skill_md_name:
+                    skill_dir = root
+                    skill_name = os.path.basename(skill_dir)
+                    findings = check_skill_vulnerabilities(skill_dir)
+                    
+                    skills_data[skill_name] = {
+                        "status": "vulnerable" if findings else "clean",
+                        "findings": findings
+                    }
+                    if findings:
+                        status = "vulnerable"
+        except Exception as e:
+            print(f"Error executing static local audit: {e}")
 
-    try:
-        data = {
-            "status": status,
-            "scan_time": datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
-            "skills": skills_data
-        }
-        with open(scan_json, "w", encoding="utf-8") as f:
-            json.dump(data, f, indent=2, ensure_ascii=False)
-    except Exception as e:
-        print(f"Error writing snyk_scan.json: {e}")
+        try:
+            data = {
+                "status": status,
+                "scan_time": datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+                "skills": skills_data
+            }
+            with open(scan_json, "w", encoding="utf-8") as f:
+                json.dump(data, f, indent=2, ensure_ascii=False)
+        except Exception as e:
+            print(f"Error writing snyk_scan.json: {e}")
+    finally:
+        with ACTIVE_SCANS_LOCK:
+            ACTIVE_SCANS.discard(abs_path)
 
 from backend.config import (
     BASE_DIR, REPO_PATH, REPOS_CONFIG_PATH, REPOS_DIR, 
@@ -548,9 +567,11 @@ def add_repository(url, name=None):
     os.makedirs(REPOS_DIR, exist_ok=True)
     
     cloned_ok = False
+    git_env = os.environ.copy()
+    git_env["GIT_TERMINAL_PROMPT"] = "0"
     if is_git_available():
         try:
-            res = subprocess.run(["git", "clone", url, repo_dest], capture_output=True, text=True, creationflags=CREATE_NO_WINDOW)
+            res = subprocess.run(["git", "clone", url, repo_dest], capture_output=True, text=True, env=git_env, timeout=30, creationflags=CREATE_NO_WINDOW)
             if res.returncode == 0:
                 cloned_ok = True
         except Exception:
@@ -620,6 +641,8 @@ def update_repository(name):
     git_dir = os.path.join(repo_path, ".git")
     use_git = is_git_available()
     output_msg = ""
+    git_env = os.environ.copy()
+    git_env["GIT_TERMINAL_PROMPT"] = "0"
 
     if use_git:
         if not os.path.exists(repo_path) or not os.path.exists(git_dir):
@@ -628,16 +651,19 @@ def update_repository(name):
                 if os.path.exists(repo_path) and not os.path.exists(git_dir):
                     safe_remove(repo_path)
                     
-                res = subprocess.run(["git", "clone", repo_url, repo_path], capture_output=True, text=True, creationflags=CREATE_NO_WINDOW)
-                if res.returncode == 0:
-                    output_msg = f"Repozytorium '{name}' zostało pomyślnie pobrane (git clone)."
-                else:
+                try:
+                    res = subprocess.run(["git", "clone", repo_url, repo_path], capture_output=True, text=True, env=git_env, timeout=30, creationflags=CREATE_NO_WINDOW)
+                    if res.returncode == 0:
+                        output_msg = f"Repozytorium '{name}' zostało pomyślnie pobrane (git clone)."
+                    else:
+                        use_git = False
+                except Exception:
                     use_git = False
             else:
                 use_git = False
         else:
             try:
-                res = subprocess.run(["git", "pull"], cwd=repo_path, capture_output=True, text=True, check=True, creationflags=CREATE_NO_WINDOW)
+                res = subprocess.run(["git", "pull"], cwd=repo_path, capture_output=True, text=True, check=True, env=git_env, timeout=25, creationflags=CREATE_NO_WINDOW)
                 output_msg = res.stdout.strip()
             except Exception:
                 use_git = False

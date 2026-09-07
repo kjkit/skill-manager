@@ -187,7 +187,19 @@ def api_get_repos():
                 try:
                     with open(scan_json, "r", encoding="utf-8") as f:
                         data = json.load(f)
-                    repo_data["snyk_status"] = data.get("status", "clean")
+                    status = data.get("status", "clean")
+                    if status == "scanning":
+                        from backend.repositories import is_repo_scanning, run_snyk_scan
+                        if not is_repo_scanning(repo_path):
+                            run_snyk_scan(repo_path)
+                            try:
+                                with open(scan_json, "r", encoding="utf-8") as f:
+                                    data = json.load(f)
+                                status = data.get("status", "clean")
+                            except Exception:
+                                status = "clean"
+
+                    repo_data["snyk_status"] = status
                     repo_data["snyk_scan_time"] = data.get("scan_time", "")
                     
                     total_findings = 0
@@ -215,6 +227,26 @@ def api_get_repos():
             repo_data["snyk_vulnerable_skills"] = 0
         results.append(repo_data)
     return results
+
+@app.post("/api/repositories/scan")
+def api_post_scan_repository(name: Optional[str] = Query(None)):
+    try:
+        from backend.repositories import run_snyk_scan
+        repos = get_repositories()
+        if name:
+            repo = next((r for r in repos if r.get("name") == name), None)
+            if not repo or not repo.get("path") or not os.path.exists(repo.get("path")):
+                raise HTTPException(status_code=404, detail=f"Repository '{name}' not found or path does not exist.")
+            run_snyk_scan(repo.get("path"))
+            return {"status": "success", "message": f"Scan completed for repository '{name}'."}
+        else:
+            for r in repos:
+                p = r.get("path")
+                if p and os.path.exists(p):
+                    run_snyk_scan(p)
+            return {"status": "success", "message": "Scan completed for all repositories."}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
 
 @app.post("/api/repositories/add")
 def api_post_add_repository(url: str = Query(...), name: str = Query(None)):
@@ -474,6 +506,107 @@ def explore_path(path: str = ""):
             return HTMLResponse(html)
         except Exception as e:
             raise HTTPException(status_code=500, detail=f"Błąd odczytu pliku: {str(e)}")
+
+# -------------------------------------------------------------
+# PROFILES API (Kierunek A: Super-Menedżer Skilli)
+# -------------------------------------------------------------
+from backend.profiles import load_profiles, create_profile, delete_profile, install_profile_skills
+
+class CreateProfileRequest(BaseModel):
+    name: str
+    description: str
+    skills: list[str]
+
+class InstallProfileRequest(BaseModel):
+    profile_id: str
+    targets: str = "gemini,claude"
+    project_path: Optional[str] = None
+
+@app.get("/api/profiles")
+def api_get_profiles():
+    try:
+        return load_profiles()
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+@app.post("/api/profiles")
+def api_create_profile(req: CreateProfileRequest):
+    try:
+        return create_profile(req.name, req.description, req.skills)
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+@app.delete("/api/profiles/{profile_id}")
+def api_delete_profile(profile_id: str):
+    try:
+        success = delete_profile(profile_id)
+        if not success:
+            raise HTTPException(status_code=400, detail="Nie można usunąć wbudowanego profilu.")
+        return {"status": "success", "message": "Profil usunięty."}
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+@app.post("/api/profiles/install")
+def api_install_profile(req: InstallProfileRequest):
+    try:
+        return install_profile_skills(req.profile_id, req.targets, req.project_path)
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+# -------------------------------------------------------------
+# RULES GUARD API (Kierunek C: SecOps & Bezpieczeństwo)
+# -------------------------------------------------------------
+from backend.rules_guard import get_guardrails_status, toggle_guardrail
+
+class ToggleGuardrailRequest(BaseModel):
+    rule_id: str
+    enable: bool
+    project_path: Optional[str] = None
+
+@app.get("/api/guardrails")
+def api_get_guardrails(project_path: Optional[str] = None):
+    try:
+        return get_guardrails_status(project_path)
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+@app.post("/api/guardrails/toggle")
+def api_toggle_guardrail(req: ToggleGuardrailRequest):
+    try:
+        return toggle_guardrail(req.rule_id, req.enable, req.project_path)
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+# -------------------------------------------------------------
+# SKILL CRAFTER API (Kierunek A: Kreator Skilla)
+# -------------------------------------------------------------
+from backend.skills import create_custom_skill
+
+class CreateCustomSkillRequest(BaseModel):
+    name: str
+    description: str
+    category: str = "Programowanie"
+    triggers: str = ""
+    instructions: str = ""
+    targets: str = "gemini,claude"
+    project_path: Optional[str] = None
+
+@app.post("/api/skills/create")
+def api_create_custom_skill(req: CreateCustomSkillRequest):
+    try:
+        return create_custom_skill(
+            name=req.name,
+            description=req.description,
+            category=req.category,
+            triggers=req.triggers,
+            instructions=req.instructions,
+            targets=req.targets,
+            project_path=req.project_path
+        )
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
 
 if __name__ == "__main__":
     uvicorn.run(app, host="127.0.0.1", port=8000)

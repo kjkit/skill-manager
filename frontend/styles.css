@@ -189,6 +189,39 @@ body {
     box-shadow: 0 4px 12px rgba(139, 92, 246, 0.25);
 }
 
+.lang-switcher-tabs {
+    display: flex;
+    align-items: center;
+    background: rgba(0, 0, 0, 0.3);
+    border: 1px solid var(--border-color);
+    padding: 3px;
+    border-radius: 12px;
+}
+
+.lang-header-btn {
+    background: transparent;
+    border: none;
+    color: var(--text-secondary);
+    font-weight: 700;
+    font-size: 0.75rem;
+    font-family: var(--font-display);
+    padding: 5px 11px;
+    border-radius: 9px;
+    cursor: pointer;
+    letter-spacing: 0.04em;
+    transition: all 0.2s ease;
+}
+
+.lang-header-btn:hover {
+    color: #fff;
+}
+
+.lang-header-btn.active {
+    background: var(--primary-gradient);
+    color: #fff;
+    box-shadow: 0 2px 8px rgba(139, 92, 246, 0.25);
+}
+
 .repo-manager-btn {
     background: rgba(139, 92, 246, 0.12);
     border: 1px solid rgba(139, 92, 246, 0.25);
@@ -1248,6 +1281,10 @@ main {
     transition: transform 0.3s ease;
 }
 
+.modal-content.wide-modal {
+    max-width: 860px;
+}
+
 .modal-overlay.active .modal-content {
     transform: scale(1);
 }
@@ -2078,6 +2115,219 @@ body.modal-open {
 .folder-confirm-btn:hover {
     transform: translateY(-1px);
     box-shadow: 0 6px 18px rgba(139, 92, 246, 0.45);
+}
+
+/* --- PROFILES & SKILL BUNDLES STYLING --- */
+.profiles-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+    gap: 16px;
+    max-height: 480px;
+    overflow-y: auto;
+    padding-right: 6px;
+}
+
+.profile-card {
+    background: rgba(255, 255, 255, 0.03);
+    border: 1px solid rgba(139, 92, 246, 0.25);
+    border-radius: 12px;
+    padding: 16px;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    gap: 12px;
+    transition: all 0.2s ease;
+}
+
+.profile-card:hover {
+    border-color: rgba(139, 92, 246, 0.6);
+    background: rgba(255, 255, 255, 0.05);
+    transform: translateY(-2px);
+}
+
+.profile-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: 8px;
+}
+
+.profile-title {
+    font-size: 1rem;
+    font-weight: 700;
+    color: #f8fafc;
+}
+
+.profile-desc {
+    font-size: 0.8rem;
+    color: var(--text-muted);
+    line-height: 1.4;
+}
+
+.profile-skills-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+
+.profile-skill-chip {
+    background: rgba(139, 92, 246, 0.15);
+    border: 1px solid rgba(139, 92, 246, 0.3);
+    border-radius: 6px;
+    padding: 2px 8px;
+    font-size: 0.75rem;
+    color: #c4b5fd;
+    font-family: var(--font-mono);
+}
+
+.profile-actions {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-top: 4px;
+}
+
+.profile-install-btn {
+    background: var(--primary-gradient);
+    border: none;
+    color: #fff;
+    padding: 6px 14px;
+    border-radius: 6px;
+    font-size: 0.8rem;
+    font-weight: 600;
+    cursor: pointer;
+    box-shadow: 0 2px 8px rgba(139, 92, 246, 0.3);
+}
+
+.profile-delete-btn {
+    background: transparent;
+    border: 1px solid rgba(239, 68, 68, 0.4);
+    color: #ef4444;
+    padding: 4px 8px;
+    border-radius: 6px;
+    font-size: 0.75rem;
+    cursor: pointer;
+}
+
+.profile-delete-btn:hover {
+    background: rgba(239, 68, 68, 0.15);
+}
+
+/* --- GUARDRAILS LIST & TOGGLES --- */
+.guardrail-card {
+    background: rgba(255, 255, 255, 0.03);
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    border-radius: 12px;
+    padding: 14px 18px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    transition: all 0.2s ease;
+}
+
+.guardrail-card:hover {
+    background: rgba(255, 255, 255, 0.05);
+}
+
+.guardrail-info {
+    display: flex;
+    gap: 14px;
+    align-items: flex-start;
+}
+
+.guardrail-icon {
+    font-size: 1.5rem;
+    line-height: 1;
+}
+
+.guardrail-title {
+    font-size: 0.92rem;
+    font-weight: 600;
+    color: #f8fafc;
+    margin-bottom: 2px;
+}
+
+.guardrail-desc {
+    font-size: 0.78rem;
+    color: var(--text-muted);
+    line-height: 1.35;
+}
+
+/* Toggle Switch */
+.guardrail-switch {
+    position: relative;
+    display: inline-block;
+    width: 44px;
+    height: 24px;
+    flex-shrink: 0;
+}
+
+.guardrail-switch input {
+    opacity: 0;
+    width: 0;
+    height: 0;
+}
+
+.guardrail-slider {
+    position: absolute;
+    cursor: pointer;
+    top: 0; left: 0; right: 0; bottom: 0;
+    background-color: rgba(255, 255, 255, 0.12);
+    transition: .3s cubic-bezier(0.16, 1, 0.3, 1);
+    border-radius: 24px;
+    border: 1px solid rgba(255, 255, 255, 0.15);
+}
+
+.guardrail-slider:before {
+    position: absolute;
+    content: "";
+    height: 18px;
+    width: 18px;
+    left: 2px;
+    bottom: 2px;
+    background-color: white;
+    transition: .3s cubic-bezier(0.16, 1, 0.3, 1);
+    border-radius: 50%;
+}
+
+.guardrail-switch input:checked + .guardrail-slider {
+    background: var(--primary-gradient);
+    border-color: transparent;
+}
+
+.guardrail-switch input:checked + .guardrail-slider:before {
+    transform: translateX(20px);
+}
+
+/* --- TRUST BADGES ON SKILL CARDS --- */
+.trust-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 2px 7px;
+    border-radius: 6px;
+    font-size: 0.7rem;
+    font-weight: 600;
+    cursor: help;
+}
+
+.trust-badge.safe {
+    background: rgba(16, 185, 129, 0.12);
+    color: #10b981;
+    border: 1px solid rgba(16, 185, 129, 0.3);
+}
+
+.trust-badge.caution {
+    background: rgba(245, 158, 11, 0.12);
+    color: #f59e0b;
+    border: 1px solid rgba(245, 158, 11, 0.3);
+}
+
+.trust-badge.high_risk {
+    background: rgba(239, 68, 68, 0.15);
+    color: #ef4444;
+    border: 1px solid rgba(239, 68, 68, 0.4);
 }
 
 

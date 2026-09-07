@@ -6,6 +6,8 @@ import subprocess
 import logging
 import difflib
 import threading
+import re
+from typing import Optional, Dict, Any, List
 from pathlib import Path
 from backend.config import BASE_DIR, REPO_PATH, CLI_PATH, CLAUDE_PATH, VERSIONS_CACHE_PATH, safe_remove, get_high_level_group, get_skill_categories
 from backend.repositories import get_repositories
@@ -232,6 +234,26 @@ def load_skills(force_reload=False):
                 local_versions[cache_key] = version
                 
             s["version"] = version
+
+            # Lokalna analiza bezpieczeństwa i Trust Score
+            full_skill_path = os.path.join(repo_path, s.get("path", ""))
+            skill_md = os.path.join(full_skill_path, "SKILL.md")
+            sample_content = ""
+            if os.path.exists(skill_md):
+                try:
+                    with open(skill_md, "r", encoding="utf-8", errors="ignore") as mf:
+                        sample_content = mf.read(4096)
+                except Exception:
+                    pass
+            if not sample_content:
+                sample_content = s.get("description", "")
+
+            from backend.security import analyze_skill_content
+            sec_res = analyze_skill_content(sample_content, s.get("name", ""))
+            s["trust_score"] = sec_res["trust_score"]
+            s["risk_level"] = sec_res["risk_level"]
+            s["risk_findings"] = sec_res["findings"]
+
             processed.append(s)
         return processed, local_versions
 
@@ -952,4 +974,67 @@ def save_installed_skill_content(
     return {
         "status": "success",
         "updated_files": paths
+    }
+
+def create_custom_skill(
+    name: str,
+    description: str,
+    category: str = "Programowanie",
+    triggers: str = "",
+    instructions: str = "",
+    targets: str = "gemini,claude",
+    project_path: Optional[str] = None
+) -> Dict[str, Any]:
+    safe_name = re.sub(r"[^a-zA-Z0-9_-]", "-", name.strip().lower()).strip("-")
+    if not safe_name:
+        raise ValueError("Nazwa skilla zawiera wyłącznie niedozwolone znaki.")
+
+    skill_content = f"""---
+name: {safe_name}
+description: {description.strip()}
+category: {category.strip()}
+---
+
+# {safe_name}
+
+{instructions.strip()}
+
+## Kiedy używać (Triggery)
+{triggers.strip() if triggers.strip() else 'Użyj tego skilla, gdy zadanie wymaga instrukcji zdefiniowanych powyżej.'}
+"""
+
+    created_paths = []
+    target_list = [t.strip().lower() for t in targets.split(",") if t.strip()]
+
+    if project_path and os.path.exists(project_path):
+        proj_skill_dir = Path(project_path) / ".agents" / "skills" / safe_name
+        proj_skill_dir.mkdir(parents=True, exist_ok=True)
+        (proj_skill_dir / "SKILL.md").write_text(skill_content, encoding="utf-8")
+        identity = {
+            "name": safe_name,
+            "repo_name": "custom-created",
+            "path": safe_name,
+            "version": "1.0.0",
+            "is_custom_created": True
+        }
+        (proj_skill_dir / ".skill-identity.json").write_text(json.dumps(identity, indent=2), encoding="utf-8")
+        created_paths.append(str(proj_skill_dir))
+    else:
+        if "gemini" in target_list:
+            gemini_dir = Path(CLI_PATH) / "skills" / safe_name
+            gemini_dir.mkdir(parents=True, exist_ok=True)
+            (gemini_dir / "SKILL.md").write_text(skill_content, encoding="utf-8")
+            created_paths.append(str(gemini_dir))
+        if "claude" in target_list:
+            claude_dir = Path(CLAUDE_PATH) / safe_name
+            claude_dir.mkdir(parents=True, exist_ok=True)
+            (claude_dir / "SKILL.md").write_text(skill_content, encoding="utf-8")
+            created_paths.append(str(claude_dir))
+
+    invalidate_skills_cache()
+    return {
+        "status": "success",
+        "name": safe_name,
+        "paths": created_paths,
+        "message": f"Skill '{safe_name}' został pomyślnie utworzony i zarejestrowany."
     }

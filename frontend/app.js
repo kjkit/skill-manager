@@ -49,14 +49,14 @@ function formatStars(count) {
 async function copyEditorSkillPath() {
     const pathEl = document.getElementById('editor-file-path');
     if (!pathEl) return;
-    const rawPath = pathEl.getAttribute('data-raw-path') || pathEl.textContent.replace(/^Ścieżka:\s*/, '').trim();
+    const rawPath = pathEl.getAttribute('data-raw-path') || pathEl.textContent.replace(/^(Ścieżka|Path):\s*/, '').trim();
     if (!rawPath) return;
     try {
         await navigator.clipboard.writeText(rawPath);
         const btn = document.getElementById('editor-copy-path-btn');
         if (btn) {
             const originalHtml = btn.innerHTML;
-            btn.innerHTML = '✅ Skopiowano!';
+            btn.innerHTML = t('modal.editor.copied');
             btn.style.color = '#10b981';
             btn.style.borderColor = 'rgba(16, 185, 129, 0.4)';
             setTimeout(() => {
@@ -76,12 +76,12 @@ function updateNetworkStatus() {
     const isOnline = navigator.onLine;
     if (isOnline) {
         badge.className = 'network-status-badge';
-        badge.innerHTML = '<span class="net-dot"></span><span class="net-text">Online</span>';
-        badge.title = 'Połączono z siecią (API GitHub aktywne)';
+        badge.innerHTML = `<span class="net-dot"></span><span class="net-text">${t('network.online')}</span>`;
+        badge.title = t('network.online.title');
     } else {
         badge.className = 'network-status-badge offline';
-        badge.innerHTML = '<span class="net-dot"></span><span class="net-text">Baza lokalna</span>';
-        badge.title = 'Tryb offline: pracujesz na lokalnej bazie skilli';
+        badge.innerHTML = `<span class="net-dot"></span><span class="net-text">${t('network.offline')}</span>`;
+        badge.title = t('network.offline.title');
     }
 }
 
@@ -178,7 +178,9 @@ function showCustomAlert(title, message, type = 'info') {
     });
 }
 
-function showCustomConfirm(title, message, okLabel = 'Tak', cancelLabel = 'Nie') {
+function showCustomConfirm(title, message, okLabel = null, cancelLabel = null) {
+    if (!okLabel) okLabel = typeof t === 'function' ? t('dialog.ok') : 'OK';
+    if (!cancelLabel) cancelLabel = typeof t === 'function' ? t('dialog.cancel') : 'Anuluj';
     return new Promise((resolve) => {
         const modal = document.getElementById('custom-dialog-modal');
         const titleEl = document.getElementById('custom-dialog-title');
@@ -233,6 +235,8 @@ function showCustomPrompt(title, message, defaultValue = '') {
         
         if (iconEl) iconEl.textContent = '✏️';
         titleEl.textContent = title;
+        if (okBtn) okBtn.textContent = typeof t === 'function' ? t('dialog.ok') : 'OK';
+        if (cancelBtn) cancelBtn.textContent = typeof t === 'function' ? t('dialog.cancel') : 'Anuluj';
         
         msgEl.innerHTML = `
             <div style="margin-bottom: 12px;">${message}</div>
@@ -282,15 +286,21 @@ function showVulnerabilityDetails(skillName) {
     const modal = document.getElementById('vulnerability-modal');
     const listContainer = document.getElementById('vulnerability-list-container');
     const findings = skillVulnerabilities[skillName] || [];
+    const isEn = typeof getCurrentLanguage === 'function' && getCurrentLanguage() === 'en';
     
     listContainer.innerHTML = '';
     
     if (findings.length === 0) {
-        listContainer.innerHTML = '<div style="color: var(--text-secondary); text-align: center; padding: 20px;">Brak szczegółów podatności.</div>';
+        listContainer.innerHTML = `<div style="color: var(--text-secondary); text-align: center; padding: 20px;">${isEn ? 'No vulnerability details available.' : 'Brak szczegółów podatności.'}</div>`;
     } else {
         findings.forEach(f => {
             const severityClass = (f.severity || 'low').toLowerCase();
-            const severityLabel = severityClass === 'high' ? 'Wysoki' : (severityClass === 'medium' ? 'Średni' : 'Niski');
+            let severityLabel = severityClass.toUpperCase();
+            if (isEn) {
+                severityLabel = severityClass === 'high' ? 'High' : (severityClass === 'medium' ? 'Medium' : 'Low');
+            } else {
+                severityLabel = severityClass === 'high' ? 'Wysoki' : (severityClass === 'medium' ? 'Średni' : 'Niski');
+            }
             
             listContainer.innerHTML += `
                 <div class="vuln-item">
@@ -298,10 +308,10 @@ function showVulnerabilityDetails(skillName) {
                         <span class="vuln-severity ${severityClass}">${severityLabel}</span>
                         <span class="vuln-meta">${f.issue_code || 'CODE'}</span>
                     </div>
-                    <h4 class="vuln-title">${f.title || 'Podatność'}</h4>
+                    <h4 class="vuln-title">${f.title || (isEn ? 'Vulnerability' : 'Podatność')}</h4>
                     <p class="vuln-desc">${f.description || ''}</p>
                     <div class="vuln-meta" style="margin-top: 4px;">
-                        Plik: ${f.file || 'SKILL.md'} | Linia: ${f.line || '?'}
+                        ${isEn ? 'File' : 'Plik'}: ${f.file || 'SKILL.md'} | ${isEn ? 'Line' : 'Linia'}: ${f.line || '?'}
                     </div>
                 </div>
             `;
@@ -559,7 +569,7 @@ function renderStats() {
     statsContainer.innerHTML = `
         <div class="stat-card">
             <div class="stat-val" data-target="${skills.length}">${hasStatsAnimated ? skills.length : 0}</div>
-            <div class="stat-lbl">Wszystkie</div>
+            <div class="stat-lbl">${t('stats.all')}</div>
         </div>
     `;
 
@@ -569,7 +579,7 @@ function renderStats() {
         statsContainer.innerHTML += `
             <div class="stat-card">
                 <div class="stat-val" data-target="${val}">${hasStatsAnimated ? val : 0}</div>
-                <div class="stat-lbl">${escapeHtml(name)}</div>
+                <div class="stat-lbl">${escapeHtml(tCategory(name))}</div>
             </div>
         `;
     });
@@ -592,13 +602,13 @@ function renderFilters() {
         });
     });
 
-    filterContainer.innerHTML = '<button class="filter-btn active" data-filter="all">Wszystkie</button>';
+    filterContainer.innerHTML = `<button class="filter-btn active" data-filter="all">${t('stats.all')}</button>`;
     
-    // Sort categories alphabetically
-    const sortedCategories = Object.keys(counts).sort((a, b) => a.localeCompare(b));
+    // Sort categories alphabetically by their translated name
+    const sortedCategories = Object.keys(counts).sort((a, b) => tCategory(a).localeCompare(tCategory(b)));
     sortedCategories.forEach(name => {
         filterContainer.innerHTML += `
-            <button class="filter-btn" data-filter="${name}">${name} (${counts[name]})</button>
+            <button class="filter-btn" data-filter="${name}">${escapeHtml(tCategory(name))} (${counts[name]})</button>
         `;
     });
 
@@ -647,11 +657,11 @@ function renderRepoFilters() {
     }
     
     // Clear and add title span
-    container.innerHTML = '<span style="color: var(--text-muted); font-size: 0.8rem; font-weight: 600; text-transform: uppercase; letter-spacing: 0.05em; margin-right: 8px;">Repozytorium:</span>';
+    container.innerHTML = `<span style="color: var(--text-muted); font-size: 0.8rem; font-weight: 600; text-transform: uppercase; letter-spacing: 0.05em; margin-right: 8px;">${t('filter.repository')}</span>`;
     
-    // Add "Wszystkie" button
+    // Add "Wszystkie" / "All" button
     const activeAll = currentRepoFilter === 'all' ? 'active' : '';
-    container.innerHTML += `<button class="status-btn ${activeAll}" data-repo="all">Wszystkie (${skills.length})</button>`;
+    container.innerHTML += `<button class="status-btn ${activeAll}" data-repo="all">${t('status.all')} (${skills.length})</button>`;
     
     repoItems.forEach(repo => {
         const active = currentRepoFilter === repo.name ? 'active' : '';
@@ -699,12 +709,12 @@ function createSkillCardElement(s) {
 
     let updateBadgeHtml = '';
     if (isInstalled && hasUpdate) {
-        updateBadgeHtml = `<span class="update-badge" style="font-size: 0.7rem; color: #f59e0b; font-weight: 700; background: rgba(245, 158, 11, 0.1); padding: 2px 6px; border-radius: 4px; margin-left: 6px;" title="Zainstalowana wersja: v${meta.version}, dostępna: v${s.version}">Dostępna aktualizacja</span>`;
+        updateBadgeHtml = `<span class="update-badge" style="font-size: 0.7rem; color: #f59e0b; font-weight: 700; background: rgba(245, 158, 11, 0.1); padding: 2px 6px; border-radius: 4px; margin-left: 6px;" title="${t('card.has_update.title', { instVer: meta.version, availVer: s.version })}">${t('card.has_update')}</span>`;
     }
 
     let customBadgeHtml = '';
     if (isInstalled && meta.is_customized) {
-        customBadgeHtml = `<span class="custom-badge" style="font-size: 0.7rem; color: #a78bfa; font-weight: 700; background: rgba(167, 139, 250, 0.15); border: 1px solid rgba(167, 139, 250, 0.3); padding: 2px 6px; border-radius: 4px; margin-left: 6px;" title="Ten skill zawiera Twoje autorskie modyfikacje. Podczas aktualizacji zostaną one scalone (3-Way Merge).">✏️ Zmiany własne</span>`;
+        customBadgeHtml = `<span class="custom-badge" style="font-size: 0.7rem; color: #a78bfa; font-weight: 700; background: rgba(167, 139, 250, 0.15); border: 1px solid rgba(167, 139, 250, 0.3); padding: 2px 6px; border-radius: 4px; margin-left: 6px;" title="${t('card.customized.title')}">${t('card.customized')}</span>`;
     }
 
     const isBatchActive = currentStatusFilter === 'installed';
@@ -726,46 +736,47 @@ function createSkillCardElement(s) {
         if (hasUpdate) {
             buttonGroupHtml = `
                 <div class="button-group four-btn">
-                    <a href="${s.abs_path}" class="explore-btn" target="_blank" title="Eksploruj katalog ze skillem">Eksploruj</a>
-                    <button class="action-btn edit-btn" onclick="openSkillEditorModal('${escapedName}', '${escapedPath}', '${repoName}')" title="Edytuj instrukcję SKILL.md">Edytuj</button>
-                    <button class="action-btn update-btn" onclick="handleSkillAction('${escapedName}', '${escapedPath}', '${repoName}', this, 'install')" title="Zaktualizuj skill do nowszej wersji">Aktualizuj</button>
-                    <button class="action-btn uninstall-btn" onclick="handleSkillAction('${escapedName}', '${escapedPath}', '${repoName}', this, 'uninstall')" title="Odinstaluj skill">Odinstaluj</button>
+                    <a href="${s.abs_path}" class="explore-btn" target="_blank" title="${t('card.explore.title')}">${t('card.explore')}</a>
+                    <button class="action-btn edit-btn" onclick="openSkillEditorModal('${escapedName}', '${escapedPath}', '${repoName}')" title="${t('card.edit.title')}">${t('card.edit')}</button>
+                    <button class="action-btn update-btn" onclick="handleSkillAction('${escapedName}', '${escapedPath}', '${repoName}', this, 'install')" title="${t('card.update.title')}">${t('card.update')}</button>
+                    <button class="action-btn uninstall-btn" onclick="handleSkillAction('${escapedName}', '${escapedPath}', '${repoName}', this, 'uninstall')" title="${t('card.uninstall.title')}">${t('card.uninstall')}</button>
                 </div>
             `;
         } else {
             buttonGroupHtml = `
                 <div class="button-group three-btn">
-                    <a href="${s.abs_path}" class="explore-btn" target="_blank" title="Eksploruj katalog ze skillem">Eksploruj</a>
-                    <button class="action-btn edit-btn" onclick="openSkillEditorModal('${escapedName}', '${escapedPath}', '${repoName}')" title="Edytuj instrukcję SKILL.md">Edytuj</button>
-                    <button class="action-btn uninstall-btn" onclick="handleSkillAction('${escapedName}', '${escapedPath}', '${repoName}', this, 'uninstall')" title="Odinstaluj skill">Odinstaluj</button>
+                    <a href="${s.abs_path}" class="explore-btn" target="_blank" title="${t('card.explore.title')}">${t('card.explore')}</a>
+                    <button class="action-btn edit-btn" onclick="openSkillEditorModal('${escapedName}', '${escapedPath}', '${repoName}')" title="${t('card.edit.title')}">${t('card.edit')}</button>
+                    <button class="action-btn uninstall-btn" onclick="handleSkillAction('${escapedName}', '${escapedPath}', '${repoName}', this, 'uninstall')" title="${t('card.uninstall.title')}">${t('card.uninstall')}</button>
                 </div>
             `;
         }
     } else {
         buttonGroupHtml = `
             <div class="button-group three-btn">
-                <a href="${s.abs_path}" class="explore-btn" target="_blank" title="Eksploruj katalog ze skillem">Eksploruj</a>
-                <button class="action-btn edit-btn" onclick="openSkillEditorModal('${escapedName}', '${escapedPath}', '${repoName}')" title="Edytuj instrukcję SKILL.md">Edytuj</button>
-                <button class="action-btn install-btn" onclick="handleSkillAction('${escapedName}', '${escapedPath}', '${repoName}', this, 'install')" title="Zainstaluj skill">Instaluj</button>
+                <a href="${s.abs_path}" class="explore-btn" target="_blank" title="${t('card.explore.title')}">${t('card.explore')}</a>
+                <button class="action-btn edit-btn" onclick="openSkillEditorModal('${escapedName}', '${escapedPath}', '${repoName}')" title="${t('card.edit.title')}">${t('card.edit')}</button>
+                <button class="action-btn install-btn" onclick="handleSkillAction('${escapedName}', '${escapedPath}', '${repoName}', this, 'install')" title="${t('card.install.title')}">${t('card.install')}</button>
             </div>
         `;
     }
 
     let securityBadgeHtml = '';
     if (s.security_status === 'vulnerable') {
+        const vulnCount = s.vulnerabilities ? s.vulnerabilities.length : 0;
         securityBadgeHtml = `
-            <div class="security-badge vulnerable" onclick="showVulnerabilityDetails('${escapedName}')" title="Kliknij, aby zobaczyć wykryte podatności">
-                ⚠️ Wykryto podatności (${s.vulnerabilities ? s.vulnerabilities.length : 0})
+            <div class="security-badge vulnerable" onclick="showVulnerabilityDetails('${escapedName}')" title="${t('card.sec_vulnerable.title')}">
+                ${t('card.sec_vulnerable', { count: vulnCount })}
             </div>
         `;
     } else {
         securityBadgeHtml = `
-            <div class="security-badge clean">✅ Bezpieczny</div>
+            <div class="security-badge clean">${t('card.sec_clean')}</div>
         `;
     }
 
     const starsBadgeHtml = s.repo_stars ? `
-        <span class="skill-stars-badge" title="Liczba gwiazdek repozytorium na GitHubie: ${s.repo_stars.toLocaleString()}">
+        <span class="skill-stars-badge" title="${t('card.stars_tooltip', { count: s.repo_stars.toLocaleString() })}">
             ⭐ ${formatStars(s.repo_stars)}
         </span>
     ` : '';
@@ -775,23 +786,44 @@ function createSkillCardElement(s) {
     const safeRepo = escapeHtml(s.repo_name || 'community');
     const safeVersion = escapeHtml(s.version);
     const safeCategoryPills = (s.groups && s.groups.length > 0 ? s.groups : [s.category || 'uncategorized'])
-        .map(g => `<span class="skill-cat-pill">${escapeHtml(g)}</span>`)
+        .map(g => `<span class="skill-cat-pill">${escapeHtml(tCategory(g))}</span>`)
         .join('');
 
     const isDuplicateName = (skillNameCounts[s.name] || 0) > 1;
     const repoDistinguishBadge = isDuplicateName ? `
-        <span class="repo-distinguish-tag" title="Ten skill występuje w wielu repozytoriach. Źródło: ${safeRepo}">
+        <span class="repo-distinguish-tag" title="${t('card.duplicate_repo', { repo: safeRepo })}">
             ${safeRepo}
         </span>
     ` : '';
 
     const conflictBadgeHtml = status.conflictRepo && !isInstalled ? `
-        <div class="skill-conflict-badge" title="W systemie zainstalowano wersję tego skilla z repozytorium: ${escapeHtml(status.conflictRepo)}">
-            ⚠️ Zainstalowano z: ${escapeHtml(status.conflictRepo)}
+        <div class="skill-conflict-badge" title="${t('card.conflict_installed.title', { repo: escapeHtml(status.conflictRepo) })}">
+            ${t('card.conflict_installed', { repo: escapeHtml(status.conflictRepo) })}
         </div>
     ` : '';
 
     const catMargin = (isBatchActive && isInstalled) ? 'margin-left: 24px;' : '';
+
+    let trustBadgeHtml = '';
+    const trustScore = s.trust_score !== undefined ? s.trust_score : 98;
+    const riskLevel = s.risk_level || 'safe';
+    const riskReasons = (s.risk_findings || []).join(', ');
+    const tooltipText = escapeHtml(riskReasons ? t('card.security_analysis', { findings: riskReasons }) : t('card.clean_prompt'));
+
+    if (riskLevel === 'high_risk') {
+        trustBadgeHtml = `<span class="trust-badge high_risk" title="${tooltipText}">${t('card.trust_high_risk', { score: trustScore })}</span>`;
+    } else if (riskLevel === 'caution') {
+        trustBadgeHtml = `<span class="trust-badge caution" title="${tooltipText}">${t('card.trust_caution', { score: trustScore })}</span>`;
+    } else {
+        trustBadgeHtml = `<span class="trust-badge safe" title="${tooltipText}">${t('card.trust_safe', { score: trustScore })}</span>`;
+    }
+
+    const yesStr = t('card.indicator_yes');
+    const noStr = t('card.indicator_no');
+    const projInfoGemini = projectPath ? t('card.indicator_in_project', { proj: status.isProjGemini ? yesStr : noStr }) : '';
+    const titleGemini = t('card.indicator_tooltip', { sys: 'AGY', global: status.isGlobalGemini ? yesStr : noStr, projectInfo: projInfoGemini });
+    const projInfoClaude = projectPath ? t('card.indicator_in_project', { proj: status.isProjClaude ? yesStr : noStr }) : '';
+    const titleClaude = t('card.indicator_tooltip', { sys: 'Claude', global: status.isGlobalClaude ? yesStr : noStr, projectInfo: projInfoClaude });
 
     card.innerHTML = `
         ${checkboxHtml}
@@ -800,7 +832,10 @@ function createSkillCardElement(s) {
                 <div class="skill-cat-container" style="display: flex; flex-wrap: wrap; gap: 4px; ${catMargin}">
                     ${safeCategoryPills}
                 </div>
-                <div style="font-size: 0.75rem; color: var(--text-muted); font-weight: 600; white-space: nowrap;">v${safeVersion}</div>
+                <div style="font-size: 0.75rem; color: var(--text-muted); font-weight: 600; white-space: nowrap; display: flex; gap: 6px; align-items: center;">
+                    ${trustBadgeHtml}
+                    <span>v${safeVersion}</span>
+                </div>
             </div>
             <div class="skill-name">${safeName} ${repoDistinguishBadge} ${updateBadgeHtml} ${customBadgeHtml}</div>
             <div class="skill-desc" title="${safeDesc}">${safeDesc}</div>
@@ -810,7 +845,7 @@ function createSkillCardElement(s) {
         <div class="card-footer" style="display: flex; flex-direction: column; gap: 8px; width: 100%;">
             <!-- Linia 1 (wyżej): Nazwa repozytorium i gwiazdki z GitHuba w jednej linii -->
             <div class="skill-source-row">
-                <span class="skill-source" title="Repozytorium źródłowe: ${safeRepo}">
+                <span class="skill-source" title="${t('card.source_repo', { repo: safeRepo })}">
                     📁 ${safeRepo}
                 </span>
                 ${starsBadgeHtml}
@@ -818,10 +853,10 @@ function createSkillCardElement(s) {
             <!-- Linia 2 (niżej): Miejsce instalacji (wskaźniki systemowe) -->
             <div class="skill-location-row">
                 <div class="system-indicators-group" style="display: flex; gap: 6px; width: 100%; justify-content: space-between;">
-                    <span class="sys-indicator-badge" style="flex: 1; justify-content: center; text-align: center;" title="AGY - Globalnie: ${status.isGlobalGemini ? 'Tak' : 'Nie'}${projectPath ? ', W projekcie: ' + (status.isProjGemini ? 'Tak' : 'Nie') : ''}">
+                    <span class="sys-indicator-badge" style="flex: 1; justify-content: center; text-align: center;" title="${titleGemini}">
                         AGY G${status.isGlobalGemini ? '🟢' : '⚪'}${projectPath ? ' P' + (status.isProjGemini ? '🟢' : '⚪') : ''}
                     </span>
-                    <span class="sys-indicator-badge" style="flex: 1; justify-content: center; text-align: center;" title="Claude - Globalnie: ${status.isGlobalClaude ? 'Tak' : 'Nie'}${projectPath ? ', W projekcie: ' + (status.isProjClaude ? 'Tak' : 'Nie') : ''}">
+                    <span class="sys-indicator-badge" style="flex: 1; justify-content: center; text-align: center;" title="${titleClaude}">
                         CLAUDE G${status.isGlobalClaude ? '🟢' : '⚪'}${projectPath ? ' P' + (status.isProjClaude ? '🟢' : '⚪') : ''}
                     </span>
                 </div>
@@ -864,7 +899,10 @@ function renderNextSkillsChunk(reset = false) {
     if (loadMoreContainer && loadMoreInfo) {
         if (renderedSkillsCount < currentFilteredSkills.length) {
             loadMoreContainer.style.display = 'flex';
-            loadMoreInfo.textContent = `Wyświetlono ${renderedSkillsCount} z ${currentFilteredSkills.length} umiejętności (kolejne doładują się automatycznie po przewinięciu)`;
+            const extraHint = (typeof getCurrentLanguage === 'function' && getCurrentLanguage() === 'en')
+                ? ' (scroll down to load more)'
+                : ' (kolejne doładują się automatycznie po przewinięciu)';
+            loadMoreInfo.textContent = `${t('state.load_info', { rendered: renderedSkillsCount, total: currentFilteredSkills.length })}${extraHint}`;
         } else {
             loadMoreContainer.style.display = 'none';
         }
@@ -951,23 +989,112 @@ function updateStatusFilterCounts() {
     if (btnInstalledProj) btnInstalledProj.style.display = projectPath ? 'inline-flex' : 'none';
     if (btnInstalledGlobal) btnInstalledGlobal.style.display = projectPath ? 'inline-flex' : 'none';
 
-    if (btnAll) btnAll.innerHTML = `Wszystkie (${filteredRepoSkills.length})`;
-    if (btnInstalled) btnInstalled.innerHTML = `<span style="display: inline-block; width: 8px; height: 8px; background: #10b981; border-radius: 50%; margin-right: 6px;"></span>Zainstalowane (${installedCount})`;
-    if (btnInstalledProj) btnInstalledProj.innerHTML = `<span style="display: inline-block; width: 8px; height: 8px; background: #3b82f6; border-radius: 50%; margin-right: 6px;"></span>W projekcie (${installedProjectCount})`;
-    if (btnInstalledGlobal) btnInstalledGlobal.innerHTML = `<span style="display: inline-block; width: 8px; height: 8px; background: #8b5cf6; border-radius: 50%; margin-right: 6px;"></span>Globalnie (${installedGlobalCount})`;
-    if (btnNotInstalled) btnNotInstalled.innerHTML = `<span style="display: inline-block; width: 8px; height: 8px; background: #64748b; border-radius: 50%; margin-right: 6px;"></span>Niezainstalowane (${notInstalledCount})`;
-    if (btnToUpdate) btnToUpdate.innerHTML = `<span style="display: inline-block; width: 8px; height: 8px; background: #f59e0b; border-radius: 50%; margin-right: 6px;"></span>Do aktualizacji (${toUpdateCount})`;
-    if (btnVulnerable) btnVulnerable.innerHTML = `<span style="display: inline-block; width: 8px; height: 8px; background: #ef4444; border-radius: 50%; margin-right: 6px;"></span>Uwaga: podatność! (${vulnerableCount})`;
-    if (btnClean) btnClean.innerHTML = `<span style="display: inline-block; width: 8px; height: 8px; background: #10b981; border-radius: 50%; margin-right: 6px;"></span>Skille bez podatności (${cleanCount})`;
+    if (btnAll) btnAll.innerHTML = `${t('status.all')} (${filteredRepoSkills.length})`;
+    if (btnInstalled) btnInstalled.innerHTML = `<span style="display: inline-block; width: 8px; height: 8px; background: #10b981; border-radius: 50%; margin-right: 6px;"></span>${t('status.installed')} (${installedCount})`;
+    if (btnInstalledProj) btnInstalledProj.innerHTML = `<span style="display: inline-block; width: 8px; height: 8px; background: #3b82f6; border-radius: 50%; margin-right: 6px;"></span>${t('status.in_project')} (${installedProjectCount})`;
+    if (btnInstalledGlobal) btnInstalledGlobal.innerHTML = `<span style="display: inline-block; width: 8px; height: 8px; background: #8b5cf6; border-radius: 50%; margin-right: 6px;"></span>${t('status.global')} (${installedGlobalCount})`;
+    if (btnNotInstalled) btnNotInstalled.innerHTML = `<span style="display: inline-block; width: 8px; height: 8px; background: #64748b; border-radius: 50%; margin-right: 6px;"></span>${t('status.not_installed')} (${notInstalledCount})`;
+    if (btnToUpdate) btnToUpdate.innerHTML = `<span style="display: inline-block; width: 8px; height: 8px; background: #f59e0b; border-radius: 50%; margin-right: 6px;"></span>${t('status.to_update')} (${toUpdateCount})`;
+    if (btnVulnerable) btnVulnerable.innerHTML = `<span style="display: inline-block; width: 8px; height: 8px; background: #ef4444; border-radius: 50%; margin-right: 6px;"></span>${t('status.vulnerable')} (${vulnerableCount})`;
+    if (btnClean) btnClean.innerHTML = `<span style="display: inline-block; width: 8px; height: 8px; background: #10b981; border-radius: 50%; margin-right: 6px;"></span>${t('status.clean')} (${cleanCount})`;
 }
 
-// Search & Filter execution (In-Memory + Chunk Render)
+/**
+ * Oblicza dopasowanie i punktację trafności (Relevance Score) dla skilla.
+ * Obsługuje tokenizację wielosłowną (AND) oraz przeszukuje: name, description, groups/tags, repo_name.
+ */
+function calculateSearchRelevance(s, rawQuery, tokens) {
+    if (!tokens || tokens.length === 0) {
+        return { matches: true, score: 0 };
+    }
+
+    const nameLower = (s.name || '').toLowerCase();
+    const descLower = (s.description || '').toLowerCase();
+    const repoLower = (s.repo_name || '').toLowerCase();
+    const groupsLower = (s.groups || []).map(g => String(g).toLowerCase());
+    if (s.category) groupsLower.push(String(s.category).toLowerCase());
+
+    // Koniunkcja AND: każdy wpisany token musi pasować do co najmniej jednego pola
+    for (let i = 0; i < tokens.length; i++) {
+        const token = tokens[i];
+        const inName = nameLower.includes(token);
+        const inDesc = descLower.includes(token);
+        const inTags = groupsLower.some(g => g.includes(token));
+        const inRepo = repoLower.includes(token);
+
+        if (!inName && !inDesc && !inTags && !inRepo) {
+            return { matches: false, score: 0 };
+        }
+    }
+
+    // Obliczanie punktacji wagowej
+    let score = 0;
+    const cleanQuery = rawQuery.trim().toLowerCase();
+
+    // 1. Dokładne dopasowanie całej frazy do nazwy
+    if (nameLower === cleanQuery) {
+        score += 1000;
+    } else if (nameLower.startsWith(cleanQuery)) {
+        score += 500;
+    } else if (nameLower.includes(cleanQuery)) {
+        score += 250;
+    }
+
+    // 2. Punktacja cząstkowa dla każdego tokenu
+    tokens.forEach(token => {
+        // Dopasowanie w nazwie
+        if (nameLower === token) {
+            score += 300;
+        } else if (nameLower.startsWith(token) || nameLower.includes('-' + token) || nameLower.includes('_' + token)) {
+            score += 150;
+        } else if (nameLower.includes(token)) {
+            score += 80;
+        }
+
+        // Dopasowanie w tagach/kategoriach
+        let exactTag = false;
+        let partialTag = false;
+        for (const g of groupsLower) {
+            if (g === token) {
+                exactTag = true;
+                break;
+            } else if (g.includes(token)) {
+                partialTag = true;
+            }
+        }
+        if (exactTag) score += 100;
+        else if (partialTag) score += 40;
+
+        // Dopasowanie w nazwie repozytorium
+        if (repoLower.includes(token)) {
+            score += 25;
+        }
+
+        // Dopasowanie w opisie
+        if (descLower.includes(token)) {
+            score += 15;
+            if (descLower.indexOf(token) < 50) {
+                score += 10;
+            }
+        }
+    });
+
+    // 3. Delikatny bonus za popularność repozytorium na GitHubie (do 25 pkt)
+    if (s.repo_stars && s.repo_stars > 0) {
+        score += Math.min(Math.log10(s.repo_stars + 1) * 5, 25);
+    }
+
+    return { matches: true, score };
+}
+
+// Search & Filter execution (In-Memory + Chunk Render + Relevance Ranking)
 function filterSkills() {
     const categoryStats = {
         "all": { found: 0, total: 0 }
     };
     
     currentFilteredSkills = [];
+    const searchTokens = searchQuery.trim().toLowerCase().split(/\s+/).filter(Boolean);
 
     skills.forEach(s => {
         (s.groups || []).forEach(g => {
@@ -1007,9 +1134,11 @@ function filterSkills() {
         }
 
         const matchesRepo = (currentRepoFilter === 'all' || s.repo_name === currentRepoFilter);
-        const matchesSearch = searchQuery === '' || 
-            s.name.toLowerCase().includes(searchQuery) || 
-            s.description.toLowerCase().includes(searchQuery);
+        
+        // Zaawansowana weryfikacja wyszukiwania (wielosłowność, tagi, repozytoria, ranking)
+        const searchResult = calculateSearchRelevance(s, searchQuery, searchTokens);
+        const matchesSearch = searchResult.matches;
+        s._searchScore = searchResult.score;
 
         const groups = s.groups || [];
         const matchesCategory = currentFilters.size === 0 || groups.some(g => currentFilters.has(g));
@@ -1029,15 +1158,20 @@ function filterSkills() {
         }
     });
 
+    // Sortowanie malejąco wg punktacji trafności, gdy użytkownik wpisał frazę
+    if (searchTokens.length > 0) {
+        currentFilteredSkills.sort((a, b) => (b._searchScore || 0) - (a._searchScore || 0));
+    }
+
     counterBadge.textContent = `${currentFilteredSkills.length} / ${skills.length}`;
 
     document.querySelectorAll('.filter-btn').forEach(btn => {
         const filter = btn.getAttribute('data-filter');
         if (filter === 'all') {
-            btn.textContent = `Wszystkie (${categoryStats["all"].found} / ${categoryStats["all"].total})`;
+            btn.textContent = `${t('stats.all')} (${categoryStats["all"].found} / ${categoryStats["all"].total})`;
         } else {
             const stats = categoryStats[filter] || { found: 0, total: 0 };
-            btn.textContent = `${filter} (${stats.found} / ${stats.total})`;
+            btn.textContent = `${tCategory(filter)} (${stats.found} / ${stats.total})`;
         }
     });
 
@@ -1069,10 +1203,10 @@ async function handleSkillAction(name, path, repo_name, btn, action) {
         let targetProjPath = null;
         if (isGlobal && isProj && projectPath) {
             const choice = await showCustomConfirm(
-                "Lokalizacja deinstalacji",
-                `Umiejętność '${name}' jest zainstalowana zarówno w projekcie jak i globalnie. Skąd chcesz ją usunąć?`,
-                "Z projektu",
-                "Globalnie"
+                t('dialog.uninstall_loc_title'),
+                t('dialog.uninstall_loc_msg', { name }),
+                t('dialog.from_project'),
+                t('dialog.from_global')
             );
             if (choice) {
                 targetProjPath = projectPath;
@@ -1081,14 +1215,15 @@ async function handleSkillAction(name, path, repo_name, btn, action) {
             targetProjPath = projectPath;
         }
 
-        const locationLabel = targetProjPath ? "z projektu" : "globalnie";
-        const confirmMsg = `Czy na pewno chcesz odinstalować umiejętność '${name}' ${locationLabel} z systemu ${activeSystem === 'gemini' ? 'Gemini (agy)' : 'Claude (Claude Code)'}?`;
-        if (!await showCustomConfirm('Potwierdź deinstalację', confirmMsg)) {
+        const locationLabel = targetProjPath ? t('modal.profiles.loc_project') : t('modal.profiles.loc_global');
+        const sysLabel = activeSystem === 'gemini' ? 'Gemini (agy)' : 'Claude (Claude Code)';
+        const confirmMsg = t('dialog.uninstall_confirm_msg', { name, location: locationLabel, system: sysLabel });
+        if (!await showCustomConfirm(t('dialog.uninstall_confirm_title'), confirmMsg)) {
             btn.disabled = false;
             return;
         }
         
-        btn.textContent = 'Odinstalowywanie...';
+        btn.textContent = t('card.uninstalling');
         try {
             let url = `/api/uninstall?name=${encodeURIComponent(name)}&path=${encodeURIComponent(path)}&repo_name=${encodeURIComponent(repo_name)}&targets=${activeSystem}`;
             if (targetProjPath) {
@@ -1099,17 +1234,17 @@ async function handleSkillAction(name, path, repo_name, btn, action) {
             
             if (data.status === 'success') {
                 btn.className = 'action-btn success';
-                btn.textContent = 'Usunięto!';
+                btn.textContent = t('card.removed');
                 
-                await showCustomAlert('Sukces', `Pomyślnie odinstalowano umiejętność '${name}'.`, 'success');
+                await showCustomAlert(t('dialog.success_title'), t('toast.skill_uninstalled', { name }), 'success');
                 init();
             } else {
-                throw new Error(data.detail || "Nieznany błąd");
+                throw new Error(data.detail || "Error");
             }
         } catch (err) {
             btn.className = 'action-btn error';
-            btn.textContent = 'Błąd!';
-            await showCustomAlert('Błąd deinstalacji', err.message, 'error');
+            btn.textContent = t('card.error');
+            await showCustomAlert(t('dialog.error_title'), err.message, 'error');
             setTimeout(() => {
                 renderSkills();
             }, 3000);
@@ -1120,10 +1255,10 @@ async function handleSkillAction(name, path, repo_name, btn, action) {
             const skillStatus = getSkillInstallStatus(skillItem);
             if (skillStatus.conflictRepo) {
                 const proceed = await showCustomConfirm(
-                    "Konflikt nazwy umiejętności",
-                    `W systemie jest już zainstalowana umiejętność o nazwie '${name}' pochodząca z repozytorium '${skillStatus.conflictRepo}'.\n\nCzy chcesz ją zastąpić wersją z '${repo_name}'?`,
-                    "Zastąp wersję",
-                    "Anuluj"
+                    t('dialog.conflict_title'),
+                    t('dialog.conflict_msg', { name, repo: skillStatus.conflictRepo, newRepo: repo_name }),
+                    t('dialog.replace_version'),
+                    t('dialog.cancel')
                 );
                 if (!proceed) {
                     btn.disabled = false;
@@ -1134,18 +1269,19 @@ async function handleSkillAction(name, path, repo_name, btn, action) {
 
         let targetProjPath = null;
         if (projectPath) {
+            const folderName = projectPath.split(/[\\/]/).pop();
             const choice = await showCustomConfirm(
-                "Wybór lokalizacji instalacji",
-                `Gdzie chcesz zainstalować umiejętność '${name}'?\n\n- W projekcie: ${projectPath.split(/[\\/]/).pop()}\n- Globalnie: domyślny folder systemu`,
-                "W projekcie",
-                "Globalnie"
+                t('dialog.install_loc_title'),
+                t('dialog.install_loc_msg', { name, folder: folderName }),
+                t('dialog.in_project'),
+                t('dialog.globally')
             );
             if (choice) {
                 targetProjPath = projectPath;
             }
         }
 
-        btn.textContent = btn.classList.contains('update-btn') ? 'Aktualizowanie...' : 'Instalowanie...';
+        btn.textContent = btn.classList.contains('update-btn') ? t('card.updating') : t('card.installing');
         try {
             let url = `/api/install?name=${encodeURIComponent(name)}&path=${encodeURIComponent(path)}&repo_name=${encodeURIComponent(repo_name)}&targets=${activeSystem}`;
             if (targetProjPath) {
@@ -1156,17 +1292,18 @@ async function handleSkillAction(name, path, repo_name, btn, action) {
             
             if (data.status === 'success') {
                 btn.className = 'action-btn success';
-                btn.textContent = btn.classList.contains('update-btn') ? 'Zaktualizowano!' : 'Zainstalowano!';
+                btn.textContent = btn.classList.contains('update-btn') ? t('card.updated') : t('card.installed');
                 
                 init();
-                await showCustomAlert('Sukces', `Pomyślnie zainstalowano umiejętność '${name}' ${targetProjPath ? 'w projekcie' : 'globalnie'}.`, 'success');
+                const locStr = targetProjPath ? t('modal.profiles.loc_project') : t('modal.profiles.loc_global');
+                await showCustomAlert(t('dialog.success_title'), t('toast.skill_installed', { name, location: locStr }), 'success');
             } else {
-                throw new Error(data.detail || "Nieznany błąd");
+                throw new Error(data.detail || "Error");
             }
         } catch (err) {
             btn.className = 'action-btn error';
-            btn.textContent = 'Błąd!';
-            await showCustomAlert('Błąd instalacji', err.message, 'error');
+            btn.textContent = t('card.error');
+            await showCustomAlert(t('dialog.error_title'), err.message, 'error');
             setTimeout(() => {
                 renderSkills();
             }, 3000);
@@ -1342,34 +1479,34 @@ function renderRepositoriesList(repos) {
     if (!list || !Array.isArray(repos)) return;
     list.innerHTML = '';
     repos.forEach(r => {
-        const removeBtn = `<button onclick="removeRepository('${r.name}')" style="background: rgba(239, 68, 68, 0.15); border: 1px solid rgba(239, 68, 68, 0.3); color: #ef4444; padding: 4px 10px; border-radius: 8px; font-size: 0.75rem; cursor: pointer;">Usuń</button>`;
-        const updateBtn = `<button onclick="updateRepository('${r.name}', this)" style="background: rgba(16, 185, 129, 0.15); border: 1px solid rgba(16, 185, 129, 0.3); color: #10b981; padding: 4px 10px; border-radius: 8px; font-size: 0.75rem; cursor: pointer; margin-right: 6px;">Aktualizuj</button>`;
+        const removeBtn = `<button onclick="removeRepository('${r.name}')" style="background: rgba(239, 68, 68, 0.15); border: 1px solid rgba(239, 68, 68, 0.3); color: #ef4444; padding: 4px 10px; border-radius: 8px; font-size: 0.75rem; cursor: pointer;">${t('modal.repo.btn_remove')}</button>`;
+        const updateBtn = `<button onclick="updateRepository('${r.name}', this)" style="background: rgba(16, 185, 129, 0.15); border: 1px solid rgba(16, 185, 129, 0.3); color: #10b981; padding: 4px 10px; border-radius: 8px; font-size: 0.75rem; cursor: pointer; margin-right: 6px;">${t('modal.repo.btn_update')}</button>`;
         
         let snykStatusHtml = '';
         if (r.snyk_status === 'scanning') {
-            snykStatusHtml = `<span style="font-size: 0.7rem; color: #f59e0b; font-weight: 600; display: inline-flex; align-items: center; gap: 4px;"><span style="display: inline-block; width: 6px; height: 6px; background: #f59e0b; border-radius: 50%;"></span> Skanowanie Snyk...</span>`;
+            snykStatusHtml = `<span style="font-size: 0.7rem; color: #f59e0b; font-weight: 600; display: inline-flex; align-items: center; gap: 4px;"><span style="display: inline-block; width: 6px; height: 6px; background: #f59e0b; border-radius: 50%;"></span> ${t('modal.repo.status_scanning')}</span>`;
         } else if (r.snyk_status === 'vulnerable') {
             const scanTime = r.snyk_scan_time ? ` (${r.snyk_scan_time})` : '';
             const vulnSkills = r.snyk_vulnerable_skills || 0;
             const totalFindings = r.snyk_vulnerabilities || 0;
-            snykStatusHtml = `<span style="font-size: 0.7rem; color: #ef4444; font-weight: 600;" title="Wykryte luki bezpieczeństwa w repozytorium">⚠️ Podatności: ${vulnSkills} skilli (${totalFindings} wykryć)${scanTime}</span>`;
+            snykStatusHtml = `<span style="font-size: 0.7rem; color: #ef4444; font-weight: 600;" title="${t('card.sec_vulnerable.title')}">${t('modal.repo.status_vulnerable', { skills: vulnSkills, findings: totalFindings, time: scanTime })}</span>`;
         } else if (r.snyk_status === 'clean') {
             const scanTime = r.snyk_scan_time ? ` (${r.snyk_scan_time})` : '';
-            snykStatusHtml = `<span style="font-size: 0.7rem; color: #10b981; font-weight: 600;">✅ Przeskanowano: Bezpieczne${scanTime}</span>`;
+            snykStatusHtml = `<span style="font-size: 0.7rem; color: #10b981; font-weight: 600;">${t('modal.repo.status_clean', { time: scanTime })}</span>`;
         } else {
-            snykStatusHtml = `<span style="font-size: 0.7rem; color: var(--text-muted);">Status: Nieznany</span>`;
+            snykStatusHtml = `<span style="font-size: 0.7rem; color: var(--text-muted);">${t('modal.repo.status_unknown')}</span>`;
         }
 
         list.innerHTML += `
-            <div class="repo-item" style="display: flex; justify-content: space-between; align-items: center; padding: 6px 12px; margin-bottom: 4px; border: 1px solid var(--border-color); border-radius: 8px;" title="Ścieżka lokalna: ${r.path}">
+            <div class="repo-item" style="display: flex; justify-content: space-between; align-items: center; padding: 6px 12px; margin-bottom: 4px; border: 1px solid var(--border-color); border-radius: 8px;" title="${t('modal.repo.local_path', { path: r.path })}">
                 <div class="repo-info" style="display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; margin-right: 12px;">
                     <div style="display: flex; align-items: center; gap: 8px;">
                         <h4 style="margin: 0; font-size: 0.85rem; color: #fff; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">${r.name}</h4>
-                        <span onclick="renameRepositoryPrompt('${r.name.replace(/'/g, "\\'")}')" style="cursor: pointer; font-size: 0.75rem; color: var(--text-muted); opacity: 0.6; transition: opacity 0.2s;" onmouseover="this.style.opacity=1" onmouseout="this.style.opacity=0.6" title="Zmień przyjazną nazwę">✏️</span>
-                        ${r.stars ? `<span class="repo-stars-badge" title="Liczba gwiazdek na GitHubie: ${r.stars.toLocaleString()}">⭐ ${formatStars(r.stars)}</span>` : ''}
+                        <span onclick="renameRepositoryPrompt('${r.name.replace(/'/g, "\\'")}')" style="cursor: pointer; font-size: 0.75rem; color: var(--text-muted); opacity: 0.6; transition: opacity 0.2s;" onmouseover="this.style.opacity=1" onmouseout="this.style.opacity=0.6" title="${t('modal.repo.rename_title')}">✏️</span>
+                        ${r.stars ? `<span class="repo-stars-badge" title="${t('card.stars_tooltip', { count: r.stars.toLocaleString() })}">⭐ ${formatStars(r.stars)}</span>` : ''}
                     </div>
                     <div style="display: flex; gap: 10px; align-items: center; flex-wrap: wrap;">
-                        <a href="${r.url}" target="_blank" rel="noopener noreferrer" class="repo-url-link" style="font-family: var(--font-mono); font-size: 0.7rem; color: #60a5fa; text-decoration: none; display: inline-flex; align-items: center; gap: 4px; max-width: 345px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; transition: color 0.2s;" onmouseover="this.style.color='#93c5fd'; this.style.textDecoration='underline';" onmouseout="this.style.color='#60a5fa'; this.style.textDecoration='none';" title="Otwórz repozytorium na GitHubie (${r.url})">
+                        <a href="${r.url}" target="_blank" rel="noopener noreferrer" class="repo-url-link" style="font-family: var(--font-mono); font-size: 0.7rem; color: #60a5fa; text-decoration: none; display: inline-flex; align-items: center; gap: 4px; max-width: 345px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; transition: color 0.2s;" onmouseover="this.style.color='#93c5fd'; this.style.textDecoration='underline';" onmouseout="this.style.color='#60a5fa'; this.style.textDecoration='none';" title="${t('modal.repo.open_gh', { url: r.url })}">
                             <svg xmlns="http://www.w3.org/2000/svg" width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"></path><polyline points="15 3 21 3 21 9"></polyline><line x1="10" y1="14" x2="21" y2="3"></line></svg>
                             ${r.url}
                         </a>
@@ -1388,11 +1525,11 @@ function renderRepositoriesList(repos) {
 async function loadRepositories() {
     const list = document.getElementById('repo-list');
     if (!list) return;
-    list.innerHTML = '<div style="color: var(--text-muted); font-size: 0.9rem; padding: 10px;">Ładowanie listy repozytoriów...</div>';
+    list.innerHTML = `<div style="color: var(--text-muted); font-size: 0.9rem; padding: 10px;">${t('state.loading')}</div>`;
     try {
         const res = await fetch('/api/repositories');
         if (!res.ok) {
-            throw new Error(`Błąd serwera (HTTP ${res.status})`);
+            throw new Error(`Server error (HTTP ${res.status})`);
         }
         const repos = await res.json();
         allRepositories = repos;
@@ -1401,19 +1538,19 @@ async function loadRepositories() {
             startScanPolling();
         }
     } catch (err) {
-        list.innerHTML = `<div style="color: #ef4444; font-size: 0.9rem; padding: 10px;">Błąd ładowania: ${err.message}</div>`;
+        list.innerHTML = `<div style="color: #ef4444; font-size: 0.9rem; padding: 10px;">${t('dialog.error_title')}: ${err.message}</div>`;
     }
 }
 
 async function updateRepository(name, btn) {
     const originalText = btn.innerHTML;
-    btn.innerHTML = 'Aktualizowanie...';
+    btn.innerHTML = t('modal.repo.btn_updating');
     btn.disabled = true;
     try {
         const res = await fetch(`/api/repositories/update?name=${encodeURIComponent(name)}`, { method: 'POST' });
         const data = await res.json();
         if (res.ok) {
-            btn.innerHTML = 'Zaktualizowano!';
+            btn.innerHTML = t('modal.repo.btn_updated');
             btn.style.background = 'rgba(16, 185, 129, 0.3)';
             setTimeout(() => {
                 btn.innerHTML = originalText;
@@ -1423,16 +1560,17 @@ async function updateRepository(name, btn) {
             init();
             startScanPolling();
         } else {
-            await showCustomAlert("Błąd aktualizacji", "Błąd aktualizacji repozytorium: " + data.detail, "error");
-            btn.innerHTML = 'Błąd!';
+            const errPrefix = (typeof getCurrentLanguage === 'function' && getCurrentLanguage() === 'en') ? 'Repository update error: ' : 'Błąd aktualizacji repozytorium: ';
+            await showCustomAlert(t('dialog.error_title'), errPrefix + data.detail, "error");
+            btn.innerHTML = t('card.error');
             setTimeout(() => {
                 btn.innerHTML = originalText;
                 btn.disabled = false;
             }, 2000);
         }
     } catch (err) {
-        await showCustomAlert("Błąd", "Błąd: " + err.message, "error");
-        btn.innerHTML = 'Błąd!';
+        await showCustomAlert(t('dialog.error_title'), err.message, "error");
+        btn.innerHTML = t('card.error');
         setTimeout(() => {
             btn.innerHTML = originalText;
             btn.disabled = false;
@@ -1441,24 +1579,27 @@ async function updateRepository(name, btn) {
 }
 
 async function removeRepository(name) {
-    if (!await showCustomConfirm("Potwierdź usunięcie", `Czy na pewno chcesz usunąć repozytorium '${name}'?`)) return;
+    if (!await showCustomConfirm(t('dialog.confirm_title'), t('modal.repo.delete_confirm', { name }))) return;
     try {
         const res = await fetch(`/api/repositories/remove?name=${encodeURIComponent(name)}`, { method: 'POST' });
         const data = await res.json();
         if (data.status === 'success') {
-            await showCustomAlert("Sukces", `Pomyślnie usunięto repozytorium '${name}'.`, "success");
+            const successMsg = (typeof getCurrentLanguage === 'function' && getCurrentLanguage() === 'en')
+                ? `Successfully removed repository '${name}'.`
+                : `Pomyślnie usunięto repozytorium '${name}'.`;
+            await showCustomAlert(t('dialog.success_title'), successMsg, "success");
             loadRepositories();
             init();
         } else {
-            await showCustomAlert("Błąd", "Błąd: " + data.detail, "error");
+            await showCustomAlert(t('dialog.error_title'), data.detail, "error");
         }
     } catch (err) {
-        await showCustomAlert("Błąd", "Błąd podczas usuwania: " + err.message, "error");
+        await showCustomAlert(t('dialog.error_title'), err.message, "error");
     }
 }
 
 async function renameRepositoryPrompt(oldName) {
-    const newName = await showCustomPrompt("Zmień przyjazną nazwę", `Podaj nową nazwę dla repozytorium '${oldName}':`, oldName);
+    const newName = await showCustomPrompt(t('modal.repo.rename_title'), t('modal.repo.rename_prompt', { name: oldName }), oldName);
     if (!newName || newName === oldName) return;
     
     try {
@@ -1468,10 +1609,10 @@ async function renameRepositoryPrompt(oldName) {
             loadRepositories();
             init();
         } else {
-            await showCustomAlert("Błąd", "Błąd zmiany nazwy: " + data.detail, "error");
+            await showCustomAlert(t('dialog.error_title'), data.detail, "error");
         }
     } catch (err) {
-        await showCustomAlert("Błąd", "Błąd: " + err.message, "error");
+        await showCustomAlert(t('dialog.error_title'), err.message, "error");
     }
 }
 
@@ -1482,7 +1623,9 @@ document.getElementById('add-repo-form').addEventListener('submit', async (e) =>
     const btn = document.getElementById('add-repo-btn');
     
     const originalText = btn.innerHTML;
-    btn.innerHTML = 'Klonowanie repozytorium... (może to zająć chwilę)';
+    btn.innerHTML = (typeof getCurrentLanguage === 'function' && getCurrentLanguage() === 'en')
+        ? 'Cloning repository... (may take a moment)'
+        : 'Klonowanie repozytorium... (może to zająć chwilę)';
     btn.disabled = true;
     
     try {
@@ -1491,15 +1634,18 @@ document.getElementById('add-repo-form').addEventListener('submit', async (e) =>
         if (res.ok) {
             urlInput.value = '';
             nameInput.value = '';
-            await showCustomAlert("Sukces", `Pomyślnie sklonowano i dodano repozytorium. Skanowanie bezpieczeństwa Snyk zostało uruchomione w tle.`, "success");
+            const addedMsg = (typeof getCurrentLanguage === 'function' && getCurrentLanguage() === 'en')
+                ? 'Repository successfully cloned and added. Background Snyk security scan initiated.'
+                : 'Pomyślnie sklonowano i dodano repozytorium. Skanowanie bezpieczeństwa Snyk zostało uruchomione w tle.';
+            await showCustomAlert(t('dialog.success_title'), addedMsg, "success");
             loadRepositories();
             init();
             startScanPolling();
         } else {
-            await showCustomAlert("Błąd", "Błąd dodawania repozytorium: " + data.detail, "error");
+            await showCustomAlert(t('dialog.error_title'), data.detail, "error");
         }
     } catch (err) {
-        await showCustomAlert("Błąd", "Błąd: " + err.message, "error");
+        await showCustomAlert(t('dialog.error_title'), err.message, "error");
     } finally {
         btn.innerHTML = originalText;
         btn.disabled = false;
@@ -1509,14 +1655,15 @@ document.getElementById('add-repo-form').addEventListener('submit', async (e) =>
 async function updateAllRepositories(btn) {
     const originalText = btn.innerHTML;
     btn.disabled = true;
-    btn.innerHTML = '🔄 Pobieranie listy...';
+    const isEn = typeof getCurrentLanguage === 'function' && getCurrentLanguage() === 'en';
+    btn.innerHTML = '🔄 ' + (isEn ? 'Fetching list...' : 'Pobieranie listy...');
 
     try {
         const reposRes = await fetch('/api/repositories');
         const repos = await reposRes.json();
 
         if (!Array.isArray(repos) || repos.length === 0) {
-            btn.innerHTML = 'Brak repozytoriów!';
+            btn.innerHTML = isEn ? 'No repositories!' : 'Brak repozytoriów!';
             setTimeout(() => {
                 btn.innerHTML = originalText;
                 btn.disabled = false;
@@ -1525,12 +1672,12 @@ async function updateAllRepositories(btn) {
         }
 
         let updatedCount = 0;
-        showBatchProgress('Aktualizacja repozytoriów...', 0, repos.length);
+        showBatchProgress(isEn ? 'Updating repositories...' : 'Aktualizacja repozytoriów...', 0, repos.length);
 
         for (let i = 0; i < repos.length; i++) {
             const r = repos[i];
-            btn.innerHTML = `🔄 Aktualizowanie (${i + 1}/${repos.length})...`;
-            updateBatchProgress(i + 1, repos.length, `Aktualizacja: ${r.name}...`);
+            btn.innerHTML = '🔄 ' + (isEn ? `Updating (${i + 1}/${repos.length})...` : `Aktualizowanie (${i + 1}/${repos.length})...`);
+            updateBatchProgress(i + 1, repos.length, (isEn ? `Updating: ${r.name}...` : `Aktualizacja: ${r.name}...`));
             try {
                 const res = await fetch(`/api/repositories/update?name=${encodeURIComponent(r.name)}`, { method: 'POST' });
                 if (res.ok) {
@@ -1542,7 +1689,7 @@ async function updateAllRepositories(btn) {
         }
 
         hideBatchProgress();
-        btn.innerHTML = `✅ Zaktualizowano (${updatedCount}/${repos.length})!`;
+        btn.innerHTML = `✅ ${(isEn ? 'Updated' : 'Zaktualizowano')} (${updatedCount}/${repos.length})!`;
         btn.style.background = 'rgba(16, 185, 129, 0.3)';
         
         loadRepositories();
@@ -1556,8 +1703,8 @@ async function updateAllRepositories(btn) {
         }, 2500);
     } catch (err) {
         hideBatchProgress();
-        btn.innerHTML = 'Błąd!';
-        await showCustomAlert("Błąd", "Błąd podczas aktualizowania repozytoriów: " + err.message, "error");
+        btn.innerHTML = t('card.error');
+        await showCustomAlert(t('dialog.error_title'), (isEn ? 'Error updating repositories: ' : 'Błąd podczas aktualizowania repozytoriów: ') + err.message, "error");
         setTimeout(() => {
             btn.innerHTML = originalText;
             btn.disabled = false;
@@ -1572,7 +1719,7 @@ function updateBatchSelectionCount() {
     const uninstallBtn = document.getElementById('batch-uninstall-btn');
     
     if (countSpan) {
-        countSpan.textContent = `Wybrano: ${checked.length}`;
+        countSpan.textContent = t('batch.selected', { count: checked.length });
     }
     
     if (uninstallBtn) {
@@ -1665,21 +1812,23 @@ async function handleBatchUninstall() {
     if (checked.length === 0) return;
     
     const names = Array.from(checked).map(cb => cb.getAttribute('data-name'));
-    const confirmMsg = `Czy na pewno chcesz odinstalować te umiejętności (${names.length}) z systemu ${activeSystem === 'gemini' ? 'Gemini (agy)' : 'Claude (Claude Code)'}?`;
-    if (!await showCustomConfirm("Potwierdź deinstalację grupową", confirmMsg)) return;
+    const sysLabel = activeSystem === 'gemini' ? 'Gemini (agy)' : 'Claude (Claude Code)';
+    const confirmMsg = t('dialog.batch_uninstall_msg', { count: names.length, system: sysLabel });
+    if (!await showCustomConfirm(t('dialog.batch_uninstall_title'), confirmMsg, t('dialog.batch_uninstall_ok'), t('dialog.cancel'))) return;
     
     const uninstallBtn = document.getElementById('batch-uninstall-btn');
     const originalText = uninstallBtn.textContent;
     uninstallBtn.disabled = true;
-    uninstallBtn.textContent = 'Odinstalowywanie...';
+    uninstallBtn.textContent = t('card.uninstalling');
     
     let successCount = 0;
-    showBatchProgress(`Usuwanie umiejętności...`, 0, names.length);
+    showBatchProgress(t('toast.batch_progress'), 0, names.length);
     
     try {
         for (let i = 0; i < names.length; i++) {
             const name = names[i];
-            updateBatchProgress(i + 1, names.length, `Usuwanie: ${name}...`);
+            const removingPrefix = (typeof getCurrentLanguage === 'function' && getCurrentLanguage() === 'en') ? 'Removing: ' : 'Usuwanie: ';
+            updateBatchProgress(i + 1, names.length, `${removingPrefix}${name}...`);
             
             const cardId = `skill-card-${name.replace(/[^a-zA-Z0-9_-]/g, '_')}`;
             const card = document.getElementById(cardId);
@@ -1687,7 +1836,7 @@ async function handleBatchUninstall() {
                 const cardBtn = card.querySelector('.uninstall-btn');
                 if (cardBtn) {
                     cardBtn.disabled = true;
-                    cardBtn.textContent = 'Usuwanie...';
+                    cardBtn.textContent = t('card.uninstalling');
                 }
             }
             
@@ -1701,11 +1850,14 @@ async function handleBatchUninstall() {
         }
         
         hideBatchProgress();
-        await showCustomAlert("Sukces", `Pomyślnie odinstalowano ${successCount} z ${names.length} wybranych umiejętności.`, "success");
+        await showCustomAlert(t('dialog.success_title'), t('toast.batch_done', { count: successCount }), "success");
     } catch (error) {
         hideBatchProgress();
         console.error("Batch uninstall error:", error);
-        await showCustomAlert("Błąd", "Wystąpił błąd podczas odinstalowywania wybranych umiejętności.", "error");
+        const errMsg = (typeof getCurrentLanguage === 'function' && getCurrentLanguage() === 'en')
+            ? 'An error occurred while uninstalling selected skills.'
+            : 'Wystąpił błąd podczas odinstalowywania wybranych umiejętności.';
+        await showCustomAlert(t('dialog.error_title'), errMsg, "error");
     } finally {
         hideBatchProgress();
         uninstallBtn.textContent = originalText;
@@ -1735,16 +1887,19 @@ if (projectInputEl) {
             if (data.valid) {
                 projectPath = data.path;
                 localStorage.setItem('catalog_projectPath', projectPath);
-                await showCustomAlert("Aktywny projekt", `Pomyślnie wybrano projekt: ${projectPath}`, "success");
+                await showCustomAlert(t('dialog.info_title'), t('dialog.project_set', { path: projectPath }), "success");
             } else {
                 projectPath = '';
                 localStorage.removeItem('catalog_projectPath');
-                await showCustomAlert("Błąd projektu", `Wskazany folder jest niepoprawny: ${data.reason}`, "error");
+                const errMsg = (typeof getCurrentLanguage === 'function' && getCurrentLanguage() === 'en')
+                    ? `Selected folder is invalid: ${data.reason}`
+                    : `Wskazany folder jest niepoprawny: ${data.reason}`;
+                await showCustomAlert(t('dialog.error_title'), errMsg, "error");
             }
         } catch (err) {
             projectPath = '';
             localStorage.removeItem('catalog_projectPath');
-            await showCustomAlert("Błąd projektu", `Wystąpił błąd: ${err.message}`, "error");
+            await showCustomAlert(t('dialog.error_title'), err.message, "error");
         }
         init();
     });
@@ -1776,34 +1931,44 @@ async function openSkillEditorModal(skillName, skillPath = '', repoName = '') {
         if (skillStars) {
             starsBadgeEl.style.display = 'inline-flex';
             starsBadgeEl.innerHTML = `⭐ ${formatStars(skillStars)}`;
-            starsBadgeEl.title = `Liczba gwiazdek na GitHubie: ${skillStars.toLocaleString()}`;
+            starsBadgeEl.title = t('card.stars_tooltip', { count: skillStars.toLocaleString() });
         } else {
             starsBadgeEl.style.display = 'none';
         }
     }
 
     if (sysIndicatorsEl) {
+        const isEn = typeof getCurrentLanguage === 'function' && getCurrentLanguage() === 'en';
+        const yesStr = isEn ? 'Yes' : 'Tak';
+        const noStr = isEn ? 'No' : 'Nie';
         const uniqueKey = `${skillRepo}:${skillPath || skillObj.path || ''}`;
         const isGlobalGemini = installedGeminiKeys.has(uniqueKey) || installedGemini.has(skillName);
         const isProjGemini = installedGeminiProjectKeys.has(uniqueKey) || installedGeminiProject.has(skillName);
         const isGlobalClaude = installedClaudeKeys.has(uniqueKey) || installedClaude.has(skillName);
         const isProjClaude = installedClaudeProjectKeys.has(uniqueKey) || installedClaudeProject.has(skillName);
 
+        const geminiTitle = isEn
+            ? `AGY - Global: ${isGlobalGemini ? yesStr : noStr}${projectPath ? ', In project: ' + (isProjGemini ? yesStr : noStr) : ''}`
+            : `AGY - Globalnie: ${isGlobalGemini ? yesStr : noStr}${projectPath ? ', W projekcie: ' + (isProjGemini ? yesStr : noStr) : ''}`;
+        const claudeTitle = isEn
+            ? `Claude - Global: ${isGlobalClaude ? yesStr : noStr}${projectPath ? ', In project: ' + (isProjClaude ? yesStr : noStr) : ''}`
+            : `Claude - Globalnie: ${isGlobalClaude ? yesStr : noStr}${projectPath ? ', W projekcie: ' + (isProjClaude ? yesStr : noStr) : ''}`;
+
         sysIndicatorsEl.innerHTML = `
-            <span class="sys-indicator-badge" title="AGY - Globalnie: ${isGlobalGemini ? 'Tak' : 'Nie'}${projectPath ? ', W projekcie: ' + (isProjGemini ? 'Tak' : 'Nie') : ''}">
+            <span class="sys-indicator-badge" title="${geminiTitle}">
                 AGY G${isGlobalGemini ? '🟢' : '⚪'}${projectPath ? ' P' + (isProjGemini ? '🟢' : '⚪') : ''}
             </span>
-            <span class="sys-indicator-badge" title="Claude - Globalnie: ${isGlobalClaude ? 'Tak' : 'Nie'}${projectPath ? ', W projekcie: ' + (isProjClaude ? 'Tak' : 'Nie') : ''}">
+            <span class="sys-indicator-badge" title="${claudeTitle}">
                 CLAUDE G${isGlobalClaude ? '🟢' : '⚪'}${projectPath ? ' P' + (isProjClaude ? '🟢' : '⚪') : ''}
             </span>
         `;
     }
 
-    pathEl.textContent = 'Ładowanie ścieżki pliku...';
-    textarea.value = 'Ładowanie zawartości SKILL.md...';
+    pathEl.textContent = t('modal.editor.path', { path: '...' });
+    textarea.value = t('state.loading');
     textarea.disabled = true;
     saveBtn.disabled = true;
-    charCount.textContent = '0 znaków';
+    charCount.textContent = t('modal.editor.chars', { count: 0 });
     
     modal.classList.add('active');
     document.body.classList.add('modal-open');
@@ -1820,35 +1985,36 @@ async function openSkillEditorModal(skillName, skillPath = '', repoName = '') {
         if (res.ok) {
             textarea.value = data.content || '';
             isSkillEditorDirty = false;
-            pathEl.textContent = `Ścieżka: ${data.path || 'SKILL.md'}`;
+            pathEl.textContent = t('modal.editor.path', { path: data.path || 'SKILL.md' });
             pathEl.setAttribute('data-raw-path', data.path || 'SKILL.md');
-            charCount.textContent = `${textarea.value.length} znaków`;
+            charCount.textContent = t('modal.editor.chars', { count: textarea.value.length });
             textarea.disabled = false;
             saveBtn.disabled = false;
             textarea.oninput = () => {
                 isSkillEditorDirty = true;
-                charCount.textContent = `${textarea.value.length} znaków`;
+                charCount.textContent = t('modal.editor.chars', { count: textarea.value.length });
             };
             textarea.focus();
             textarea.scrollTop = 0;
             textarea.setSelectionRange(0, 0);
         } else {
-            await showCustomAlert("Błąd", "Nie udało się pobrać treści skilla: " + data.detail, "error");
+            await showCustomAlert(t('dialog.error_title'), data.detail, "error");
             closeSkillEditorModal(true);
         }
     } catch (e) {
-        await showCustomAlert("Błąd", "Błąd połączenia: " + e.message, "error");
+        await showCustomAlert(t('dialog.error_title'), e.message, "error");
         closeSkillEditorModal(true);
     }
 }
 
 async function closeSkillEditorModal(force = false) {
     if (force !== true && isSkillEditorDirty) {
+        const isEn = typeof getCurrentLanguage === 'function' && getCurrentLanguage() === 'en';
         const confirmed = await showCustomConfirm(
-            "Niezapisane zmiany",
-            "Wprowadzono modyfikacje w treści skilla. Czy na pewno chcesz zamknąć bez zapisywania?",
-            "Zamknij bez zapisu",
-            "Wróć do edycji"
+            isEn ? 'Unsaved changes' : 'Niezapisane zmiany',
+            isEn ? 'You have modified the skill content. Are you sure you want to close without saving?' : 'Wprowadzono modyfikacje w treści skilla. Czy na pewno chcesz zamknąć bez zapisywania?',
+            isEn ? 'Close without saving' : 'Zamknij bez zapisu',
+            isEn ? 'Back to editing' : 'Wróć do edycji'
         );
         if (!confirmed) return;
     }
@@ -1865,7 +2031,7 @@ async function saveSkillContent() {
     const saveBtn = document.getElementById('save-skill-btn');
     const originalText = saveBtn.innerHTML;
     
-    saveBtn.innerHTML = '💾 Zapisywanie...';
+    saveBtn.innerHTML = t('modal.editor.saving');
     saveBtn.disabled = true;
     textarea.disabled = true;
     
@@ -1886,7 +2052,7 @@ async function saveSkillContent() {
         
         if (res.ok) {
             isSkillEditorDirty = false;
-            saveBtn.innerHTML = '✅ Zapisano!';
+            saveBtn.innerHTML = t('modal.editor.saved');
             saveBtn.style.background = '#10b981';
             setTimeout(() => {
                 saveBtn.innerHTML = originalText;
@@ -1894,15 +2060,15 @@ async function saveSkillContent() {
                 saveBtn.disabled = false;
                 textarea.disabled = false;
             }, 1500);
-            await showCustomAlert("Zapisano", `Pomyślnie zapisano zmiany w pliku SKILL.md dla '${currentEditingSkillData.name}'.`, "success");
+            await showCustomAlert(t('dialog.success_title'), t('toast.skill_saved', { name: currentEditingSkillData.name }), "success");
         } else {
-            await showCustomAlert("Błąd zapisu", "Nie udało się zapisać pliku: " + data.detail, "error");
+            await showCustomAlert(t('dialog.error_title'), data.detail, "error");
             saveBtn.innerHTML = originalText;
             saveBtn.disabled = false;
             textarea.disabled = false;
         }
     } catch (e) {
-        await showCustomAlert("Błąd", "Błąd połączenia podczas zapisu: " + e.message, "error");
+        await showCustomAlert(t('dialog.error_title'), e.message, "error");
         saveBtn.innerHTML = originalText;
         saveBtn.disabled = false;
         textarea.disabled = false;
@@ -1915,7 +2081,7 @@ if (editorTextarea) {
     editorTextarea.addEventListener('input', () => {
         const charCount = document.getElementById('editor-char-count');
         if (charCount) {
-            charCount.textContent = `${editorTextarea.value.length} znaków`;
+            charCount.textContent = t('modal.editor.chars', { count: editorTextarea.value.length });
         }
     });
     
@@ -1966,7 +2132,7 @@ async function loadFolderPickerPath(targetPath) {
     
     if (filterInput) filterInput.value = '';
     if (listEl) {
-        listEl.innerHTML = '<div style="color: var(--text-muted); font-size: 0.85rem; padding: 20px; grid-column: 1 / -1; text-align: center;">Ładowanie katalogu...</div>';
+        listEl.innerHTML = `<div style="color: var(--text-muted); font-size: 0.85rem; padding: 20px; grid-column: 1 / -1; text-align: center;">${t('modal.picker.loading')}</div>`;
     }
     
     try {
@@ -1979,7 +2145,7 @@ async function loadFolderPickerPath(targetPath) {
         folderPickerSelectedPath = data.current_path || '';
         
         if (pathInput) pathInput.value = data.current_path || '';
-        if (previewEl) previewEl.textContent = data.current_path || 'Brak wyboru';
+        if (previewEl) previewEl.textContent = data.current_path || t('modal.picker.no_selection');
         
         // Up button state
         if (upBtn) {
@@ -1997,7 +2163,7 @@ async function loadFolderPickerPath(targetPath) {
         
     } catch (e) {
         if (listEl) {
-            listEl.innerHTML = `<div style="color: #ef4444; font-size: 0.85rem; padding: 20px; grid-column: 1 / -1; text-align: center;">Błąd ładowania folderu: ${e.message}</div>`;
+            listEl.innerHTML = `<div style="color: #ef4444; font-size: 0.85rem; padding: 20px; grid-column: 1 / -1; text-align: center;">${t('dialog.error_title')}: ${e.message}</div>`;
         }
     }
 }
@@ -2051,7 +2217,7 @@ function renderFolderPickerDirectories(dirs) {
     listEl.innerHTML = '';
     
     if (dirs.length === 0) {
-        listEl.innerHTML = '<div style="color: var(--text-muted); font-size: 0.85rem; padding: 20px; grid-column: 1 / -1; text-align: center;">Brak podfolderów w tym katalogu.</div>';
+        listEl.innerHTML = `<div style="color: var(--text-muted); font-size: 0.85rem; padding: 20px; grid-column: 1 / -1; text-align: center;">${t('modal.picker.no_subdirs')}</div>`;
         return;
     }
     
@@ -2116,7 +2282,10 @@ function folderPickerGoToInputPath() {
 async function confirmFolderPickerSelection() {
     const chosenPath = folderPickerSelectedPath || folderPickerCurrentState.current_path;
     if (!chosenPath) {
-        await showCustomAlert("Wybór folderu", "Wybierz folder z listy lub przejdź do docelowego katalogu.", "warning");
+        const warnMsg = (typeof getCurrentLanguage === 'function' && getCurrentLanguage() === 'en')
+            ? 'Please select a folder from the list or navigate to the target directory.'
+            : 'Wybierz folder z listy lub przejdź do docelowego katalogu.';
+        await showCustomAlert(t('modal.picker.title'), warnMsg, "warning");
         return;
     }
     
@@ -2136,10 +2305,11 @@ async function setProjectPathManual(path) {
         const input = document.getElementById('project-path-input');
         if (input) input.value = projectPath;
         localStorage.setItem('catalog_projectPath', projectPath);
-        await showCustomAlert("Wybrano projekt", `Aktywny projekt lokalny: ${projectPath}`, "success");
+        await showCustomAlert(t('dialog.info_title'), t('dialog.project_set', { path: projectPath }), "success");
         init();
     } else {
-        await showCustomAlert("Błąd ścieżki", valData.reason || "Niepoprawna ścieżka", "error");
+        const errPath = valData.reason || (typeof getCurrentLanguage === 'function' && getCurrentLanguage() === 'en' ? 'Invalid path' : 'Niepoprawna ścieżka');
+        await showCustomAlert(t('dialog.error_title'), errPath, "error");
     }
 }
 
@@ -2148,7 +2318,7 @@ async function clearProjectPath() {
     const input = document.getElementById('project-path-input');
     if (input) input.value = '';
     localStorage.removeItem('catalog_projectPath');
-    await showCustomAlert("Kontekst globalny", "Wyczyszczono ścieżkę projektu. Aktywowano kontekst instalacji globalnej.", "info");
+    await showCustomAlert(t('dialog.info_title'), t('dialog.project_cleared'), "info");
     init();
 }
 
@@ -2197,8 +2367,17 @@ document.addEventListener('keydown', (e) => {
         const editorModal = document.getElementById('skill-editor-modal');
         const repoModal = document.getElementById('repo-modal');
         const vulnModal = document.getElementById('vulnerability-modal');
+        const profModal = document.getElementById('profiles-modal');
+        const craftModal = document.getElementById('skill-crafter-modal');
+        const guardModal = document.getElementById('guardrails-modal');
 
-        if (folderModal && folderModal.classList.contains('active')) {
+        if (profModal && profModal.classList.contains('active')) {
+            closeProfilesModal();
+        } else if (craftModal && craftModal.classList.contains('active')) {
+            closeSkillCrafterModal();
+        } else if (guardModal && guardModal.classList.contains('active')) {
+            closeGuardrailsModal();
+        } else if (folderModal && folderModal.classList.contains('active')) {
             closeFolderPickerModal();
         } else if (editorModal && editorModal.classList.contains('active')) {
             closeSkillEditorModal();
@@ -2217,6 +2396,331 @@ document.addEventListener('keydown', (e) => {
         }
     }
 });
+
+// ==========================================
+// PROFILES & SKILL BUNDLES HANDLERS
+// ==========================================
+async function openProfilesModal() {
+    const modal = document.getElementById('profiles-modal');
+    if (!modal) return;
+    modal.classList.add('active');
+    updateBodyScrollLock();
+    await loadAndRenderProfiles();
+}
+
+function closeProfilesModal() {
+    const modal = document.getElementById('profiles-modal');
+    if (!modal) return;
+    modal.classList.remove('active');
+    updateBodyScrollLock();
+}
+
+function handleProfilesModalBackdrop(e) {
+    if (e.target.id === 'profiles-modal') {
+        closeProfilesModal();
+    }
+}
+
+async function loadAndRenderProfiles() {
+    const list = document.getElementById('profiles-list');
+    if (!list) return;
+    list.innerHTML = `<div style="color: var(--text-muted); padding: 20px;">${t('modal.profiles.loading')}</div>`;
+
+    try {
+        const res = await fetch('/api/profiles');
+        const profiles = await res.json();
+        list.innerHTML = '';
+
+        if (!profiles || profiles.length === 0) {
+            list.innerHTML = `<div style="color: var(--text-muted); padding: 20px;">${t('modal.profiles.empty')}</div>`;
+            return;
+        }
+
+        profiles.forEach(p => {
+            const card = document.createElement('div');
+            card.className = 'profile-card';
+
+            const chips = (p.skills || []).map(sk => `<span class="profile-skill-chip">${escapeHtml(sk)}</span>`).join('');
+            const deleteBtn = p.is_builtin ? '' : `<button class="profile-delete-btn" onclick="deleteCustomProfile('${p.id}')">${t('modal.profiles.delete_btn')}</button>`;
+            const locationLabel = projectPath ? t('modal.profiles.loc_project') : t('modal.profiles.loc_global');
+
+            card.innerHTML = `
+                <div class="profile-header">
+                    <div>
+                        <div class="profile-title">${escapeHtml(p.name)}</div>
+                        <div class="profile-desc">${escapeHtml(p.description)}</div>
+                    </div>
+                </div>
+                <div class="profile-skills-chips">
+                    ${chips}
+                </div>
+                <div class="profile-actions">
+                    <button class="profile-install-btn" onclick="installProfile('${p.id}')">
+                        ${t('modal.profiles.install_btn', { location: locationLabel })}
+                    </button>
+                    ${deleteBtn}
+                </div>
+            `;
+            list.appendChild(card);
+        });
+    } catch (err) {
+        list.innerHTML = `<div style="color: #ef4444; padding: 20px;">${t('dialog.error_title')}: ${escapeHtml(err.message)}</div>`;
+    }
+}
+
+async function installProfile(profileId) {
+    showToast(t('toast.profile_saving'), 'info');
+    try {
+        const res = await fetch('/api/profiles/install', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                profile_id: profileId,
+                targets: activeSystem === 'gemini' ? 'gemini' : 'claude',
+                project_path: projectPath || null
+            })
+        });
+        const result = await res.json();
+        if (result.status === 'success') {
+            const cnt = (result.installed || []).length;
+            showToast(t('toast.profile_installed', { count: cnt }), 'success');
+            await init();
+            closeProfilesModal();
+        } else {
+            showToast(`${t('dialog.error_title')}: ${result.detail || 'Error'}`, 'error');
+        }
+    } catch (err) {
+        showToast(`${t('dialog.error_title')}: ${err.message}`, 'error');
+    }
+}
+
+async function deleteCustomProfile(profileId) {
+    if (!await showCustomConfirm(t('dialog.confirm_title'), t('modal.profiles.delete_confirm'))) return;
+    try {
+        const res = await fetch(`/api/profiles/${profileId}`, { method: 'DELETE' });
+        if (res.ok) {
+            showToast(t('toast.profile_deleted'), 'info');
+            await loadAndRenderProfiles();
+        } else {
+            showToast(t('dialog.error_title'), 'error');
+        }
+    } catch (err) {
+        showToast(`${t('dialog.error_title')}: ${err.message}`, 'error');
+    }
+}
+
+async function saveCurrentSkillsAsProfile() {
+    const nameInput = document.getElementById('new-profile-name');
+    const descInput = document.getElementById('new-profile-desc');
+    const name = nameInput ? nameInput.value.trim() : '';
+    const desc = descInput ? descInput.value.trim() : '';
+    const isEn = typeof getCurrentLanguage === 'function' && getCurrentLanguage() === 'en';
+
+    if (!name) {
+        await showCustomAlert(t('dialog.warning_title'), isEn ? 'Please provide a name for the new profile.' : 'Podaj nazwę dla nowego profilu.', 'warning');
+        return;
+    }
+
+    const currentInstalled = Array.from(activeSystem === 'gemini' ? installedGemini : installedClaude);
+    if (currentInstalled.length === 0) {
+        await showCustomAlert(t('dialog.warning_title'), isEn ? 'No installed skills to save in profile.' : 'Brak zainstalowanych skilli do zapisania w profilu.', 'warning');
+        return;
+    }
+
+    try {
+        const res = await fetch('/api/profiles', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                name: name,
+                description: desc || (isEn ? 'Custom user tool profile' : 'Własny profil narzędzi użytkownika'),
+                skills: currentInstalled
+            })
+        });
+        if (res.ok) {
+            showToast(t('toast.profile_saved', { name: name, count: currentInstalled.length }), 'success');
+            if (nameInput) nameInput.value = '';
+            if (descInput) descInput.value = '';
+            await loadAndRenderProfiles();
+        } else {
+            showToast(t('dialog.error_title'), 'error');
+        }
+    } catch (err) {
+        showToast(`${t('dialog.error_title')}: ${err.message}`, 'error');
+    }
+}
+
+// ==========================================
+// SKILL CRAFTER HANDLERS
+// ==========================================
+function openSkillCrafterModal() {
+    const modal = document.getElementById('skill-crafter-modal');
+    if (!modal) return;
+    const hint = document.getElementById('crafter-context-hint');
+    if (hint) {
+        hint.textContent = projectPath 
+            ? t('modal.crafter.context_project', { path: projectPath })
+            : t('modal.crafter.context_global');
+    }
+    modal.classList.add('active');
+    updateBodyScrollLock();
+}
+
+function closeSkillCrafterModal() {
+    const modal = document.getElementById('skill-crafter-modal');
+    if (!modal) return;
+    modal.classList.remove('active');
+    updateBodyScrollLock();
+}
+
+function handleSkillCrafterModalBackdrop(e) {
+    if (e.target.id === 'skill-crafter-modal') {
+        closeSkillCrafterModal();
+    }
+}
+
+async function submitCustomSkill() {
+    const name = (document.getElementById('crafter-skill-name')?.value || '').trim();
+    const desc = (document.getElementById('crafter-skill-desc')?.value || '').trim();
+    const cat = document.getElementById('crafter-skill-category')?.value || 'Programowanie';
+    const triggers = (document.getElementById('crafter-skill-triggers')?.value || '').trim();
+    const instructions = (document.getElementById('crafter-skill-instructions')?.value || '').trim();
+    const isEn = typeof getCurrentLanguage === 'function' && getCurrentLanguage() === 'en';
+
+    if (!name) {
+        await showCustomAlert(t('dialog.warning_title'), isEn ? 'Please provide a unique skill identifier.' : 'Podaj unikalną nazwę skilla.', 'warning');
+        return;
+    }
+    if (!desc) {
+        await showCustomAlert(t('dialog.warning_title'), isEn ? 'Please provide a short description.' : 'Podaj krótki opis skilla.', 'warning');
+        return;
+    }
+    if (!instructions) {
+        await showCustomAlert(t('dialog.warning_title'), isEn ? 'Please enter instructions or Markdown procedures.' : 'Wpisz instrukcje lub procedury Markdown dla skilla.', 'warning');
+        return;
+    }
+
+    try {
+        const res = await fetch('/api/skills/create', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                name: name,
+                description: desc,
+                category: cat,
+                triggers: triggers,
+                instructions: instructions,
+                targets: activeSystem === 'gemini' ? 'gemini' : 'claude',
+                project_path: projectPath || null
+            })
+        });
+        const data = await res.json();
+        if (res.ok && data.status === 'success') {
+            showToast(t('toast.skill_created', { name }), 'success');
+            closeSkillCrafterModal();
+            // Wyczyść formularz
+            document.getElementById('crafter-skill-name').value = '';
+            document.getElementById('crafter-skill-desc').value = '';
+            document.getElementById('crafter-skill-triggers').value = '';
+            document.getElementById('crafter-skill-instructions').value = '';
+            await init();
+        } else {
+            showToast(`${t('dialog.error_title')}: ${data.detail || 'Error'}`, 'error');
+        }
+    } catch (err) {
+        showToast(`${t('dialog.error_title')}: ${err.message}`, 'error');
+    }
+}
+
+// ==========================================
+// GUARDRAILS HANDLERS
+// ==========================================
+async function openGuardrailsModal() {
+    const modal = document.getElementById('guardrails-modal');
+    if (!modal) return;
+    const ctxName = document.getElementById('guardrails-context-name');
+    if (ctxName) {
+        ctxName.textContent = projectPath 
+            ? t('modal.guard.context_project', { path: projectPath })
+            : t('modal.guard.context_global');
+    }
+    modal.classList.add('active');
+    updateBodyScrollLock();
+    await loadAndRenderGuardrails();
+}
+
+function closeGuardrailsModal() {
+    const modal = document.getElementById('guardrails-modal');
+    if (!modal) return;
+    modal.classList.remove('active');
+    updateBodyScrollLock();
+}
+
+function handleGuardrailsModalBackdrop(e) {
+    if (e.target.id === 'guardrails-modal') {
+        closeGuardrailsModal();
+    }
+}
+
+async function loadAndRenderGuardrails() {
+    const list = document.getElementById('guardrails-list');
+    if (!list) return;
+    list.innerHTML = `<div style="color: var(--text-muted); padding: 10px;">${t('modal.guard.loading')}</div>`;
+
+    try {
+        const url = projectPath 
+            ? `/api/guardrails?project_path=${encodeURIComponent(projectPath)}`
+            : '/api/guardrails';
+        const res = await fetch(url);
+        const rules = await res.json();
+        list.innerHTML = '';
+
+        rules.forEach(r => {
+            const item = document.createElement('div');
+            item.className = 'guardrail-card';
+            item.innerHTML = `
+                <div class="guardrail-info">
+                    <span class="guardrail-icon">${r.icon || '🛡️'}</span>
+                    <div>
+                        <div class="guardrail-title">${escapeHtml(r.title)}</div>
+                        <div class="guardrail-desc">${escapeHtml(r.description)}</div>
+                    </div>
+                </div>
+                <label class="guardrail-switch" title="${t('modal.guard.switch_title')}">
+                    <input type="checkbox" ${r.is_active ? 'checked' : ''} onchange="toggleGuardrailRule('${r.id}', this.checked)">
+                    <span class="guardrail-slider"></span>
+                </label>
+            `;
+            list.appendChild(item);
+        });
+    } catch (err) {
+        list.innerHTML = `<div style="color: #ef4444; padding: 10px;">${t('dialog.error_title')}: ${escapeHtml(err.message)}</div>`;
+    }
+}
+
+async function toggleGuardrailRule(ruleId, enable) {
+    try {
+        const res = await fetch('/api/guardrails/toggle', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                rule_id: ruleId,
+                enable: enable,
+                project_path: projectPath || null
+            })
+        });
+        const data = await res.json();
+        if (data.status === 'success') {
+            showToast(enable ? t('toast.rule_enabled', { rule: ruleId }) : t('toast.rule_disabled', { rule: ruleId }), 'info');
+        } else {
+            showToast(`${t('dialog.error_title')}: ${data.detail || ''}`, 'error');
+            await loadAndRenderGuardrails();
+        }
+    } catch (err) {
+        showToast(`${t('dialog.error_title')}: ${err.message}`, 'error');
+        await loadAndRenderGuardrails();
+    }
+}
 
 // Start
 init();

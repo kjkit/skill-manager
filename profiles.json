@@ -1,0 +1,34 @@
+[
+  {
+    "id": "fullstack-web",
+    "name": "Fullstack Web & UI Stack",
+    "description": "Najwyższej klasy projektowanie UI/UX, animacje oraz nowoczesny frontend i styling.",
+    "skills": [
+      "frontend-design",
+      "impeccable",
+      "ui-ux-pro-max-skills"
+    ],
+    "is_builtin": true
+  },
+  {
+    "id": "python-ai-architect",
+    "name": "Python 3.12+ & AI Agent Stack",
+    "description": "Architektura nowoczesnego Pythona (FastAPI/uv/ruff), orkiestracja agentów oraz audyt bezpieczeństwa.",
+    "skills": [
+      "python-pro",
+      "007",
+      "taste-skills"
+    ],
+    "is_builtin": true
+  },
+  {
+    "id": "devops-cloud-automation",
+    "name": "DevOps & Cloud Superpowers",
+    "description": "Automatyzacja workflow, konteneryzacja, inspekcja bezpieczeństwa oraz narzędzia terminalowe.",
+    "skills": [
+      "obra-superpowers-skills",
+      "security-auditor"
+    ],
+    "is_builtin": true
+  }
+]

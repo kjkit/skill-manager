@@ -58,6 +58,15 @@ STARTUP_TIMESTAMP = datetime.datetime.now()
 # Mount static files folder
 app.mount("/static", StaticFiles(directory=FRONTEND_DIR), name="static")
 
+@app.get("/api/health")
+def api_health():
+    return {"status": "ok"}
+
+@app.get("/api/sync-status")
+def api_sync_status():
+    from backend.repositories import get_sync_status
+    return get_sync_status()
+
 @app.get("/")
 def get_index():
     return FileResponse(os.path.join(FRONTEND_DIR, "index.html"))

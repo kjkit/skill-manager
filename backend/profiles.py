@@ -5,7 +5,7 @@ import uuid
 from pathlib import Path
 from typing import List, Dict, Any, Optional
 
-from backend.config import DATA_DIR
+from backend.config import DATA_DIR, get_resource_path
 from backend.skills import install_skill, load_skills
 
 logger = logging.getLogger(__name__)
@@ -38,6 +38,16 @@ DEFAULT_PROFILES = [
 
 def load_profiles() -> List[Dict[str, Any]]:
     if not PROFILES_PATH.exists():
+        fallback = get_resource_path("profiles.json")
+        if os.path.exists(fallback):
+            try:
+                with open(fallback, "r", encoding="utf-8") as f:
+                    profs = json.load(f)
+                    if isinstance(profs, list):
+                        save_profiles(profs)
+                        return profs
+            except Exception:
+                pass
         save_profiles(DEFAULT_PROFILES)
         return DEFAULT_PROFILES
     try:

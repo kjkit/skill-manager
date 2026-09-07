@@ -38,6 +38,8 @@ def build():
     add_frontend = f"{frontend_dir};frontend"
     repos_json_path = os.path.join(base_dir, "repositories.json")
     add_repos = f"{repos_json_path};." if os.path.exists(repos_json_path) else None
+    profiles_json_path = os.path.join(base_dir, "profiles.json")
+    add_profiles = f"{profiles_json_path};." if os.path.exists(profiles_json_path) else None
 
     cmd = [
         sys.executable, "-m", "PyInstaller",
@@ -47,6 +49,7 @@ def build():
         "--distpath", release_dir,
         "--add-data", add_frontend,
         "--add-data", add_repos if add_repos else None,
+        "--add-data", add_profiles if add_profiles else None,
         "--icon", icon_path if os.path.exists(icon_path) else None,
         "--hidden-import", "uvicorn",
         "--hidden-import", "uvicorn.logging",
@@ -64,7 +67,14 @@ def build():
         "--hidden-import", "backend.repositories",
         "--hidden-import", "backend.fs_explorer",
         "--hidden-import", "backend.adapters",
+        "--hidden-import", "backend.profiles",
+        "--hidden-import", "backend.rules_guard",
+        "--hidden-import", "backend.security",
+        "--hidden-import", "backend.select_folder",
         "--hidden-import", "backend.app",
+        "--hidden-import", "webview.platforms.winforms",
+        "--hidden-import", "clr",
+        "--hidden-import", "pythonnet",
         "--exclude-module", "PyQt6",
         "--exclude-module", "PySide6",
         "--exclude-module", "PyQt5",

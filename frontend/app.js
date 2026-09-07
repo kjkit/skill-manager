@@ -328,6 +328,51 @@ function closeVulnerabilityModal() {
         modal.classList.remove('active');
         updateBodyScrollLock();
     }
+let syncPollInterval = null;
+
+async function checkSyncStatus() {
+    try {
+        const res = await fetch('/api/sync-status');
+        if (!res.ok) return;
+        const status = await res.json();
+        const banner = document.getElementById('sync-banner');
+        const bannerText = document.getElementById('sync-banner-text');
+
+        if (status.is_syncing) {
+            if (banner && bannerText) {
+                banner.style.display = 'flex';
+                bannerText.textContent = t('state.syncing', {
+                    completed: status.completed + 1,
+                    total: status.total,
+                    repo: status.current_repo
+                });
+            }
+
+            if (skills.length === 0) {
+                const noResultsEl = document.getElementById('no-results-element');
+                if (noResultsEl) {
+                    const p = noResultsEl.querySelector('p');
+                    if (p) p.textContent = t('state.first_run_wait');
+                    noResultsEl.style.display = 'block';
+                }
+            }
+
+            if (!syncPollInterval) {
+                syncPollInterval = setInterval(async () => {
+                    await checkSyncStatus();
+                }, 2000);
+            }
+        } else {
+            if (banner) banner.style.display = 'none';
+            if (syncPollInterval) {
+                clearInterval(syncPollInterval);
+                syncPollInterval = null;
+                await init();
+            }
+        }
+    } catch (e) {
+        console.warn("Błąd sprawdzania statusu synchronizacji:", e);
+    }
 }
 
 // Fetch data from FastAPI backend
@@ -492,6 +537,8 @@ async function init() {
                 });
             }
         }
+        
+        checkSyncStatus();
     } catch (err) {
         console.error("Inicjalizacja nie powiodła się:", err);
         loadingSpinner.innerHTML = '<span style="color: #ef4444;">❌ Błąd ładowania danych z serwera FastAPI. Upewnij się, że aplikacja app.py działa poprawnie.</span>';

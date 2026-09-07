@@ -127,6 +127,8 @@ const TRANSLATIONS = {
 
         // Loading & Empty States
         "state.loading": "Ładowanie bazy danych umiejętności...",
+        "state.syncing": "Pobieranie repozytoriów umiejętności... ({completed}/{total}: {repo})",
+        "state.first_run_wait": "Trwa pobieranie repozytoriów umiejętności ze zdalnych źródeł... Proszę czekać.",
         "state.no_results": "Nie znaleziono umiejętności spełniających wybrane kryteria.",
         "state.load_more": "Wczytaj więcej umiejętności",
         "state.load_info": "Wyświetlono {rendered} z {total}",
@@ -380,6 +382,8 @@ const TRANSLATIONS = {
 
         // Loading & Empty States
         "state.loading": "Loading skills database...",
+        "state.syncing": "Downloading skill repositories... ({completed}/{total}: {repo})",
+        "state.first_run_wait": "Downloading skill repositories from remote sources... Please wait.",
         "state.no_results": "No skills match the selected criteria.",
         "state.load_more": "Load more skills",
         "state.load_info": "Showing {rendered} of {total}",

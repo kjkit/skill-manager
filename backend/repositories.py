@@ -1,4 +1,5 @@
 import os
+import sys
 import json
 import subprocess
 import datetime
@@ -427,25 +428,41 @@ DEFAULT_REPOSITORIES = [
 ]
 
 def resolve_repo_path(repo_name: str, configured_path: str = None) -> str:
-    """Rozwiązuje ścieżkę do repozytorium wyłącznie w obrębie własnego katalogu roboczego (BASE_DIR)."""
-    base_name = os.path.basename(configured_path) if configured_path else repo_name
-    
+    """Rozwiązuje ścieżkę do repozytorium wyłącznie w obrębie własnego katalogu roboczego aplikacji (BASE_DIR / REPOS_DIR)."""
+    clean_configured = configured_path.rstrip("/\\") if configured_path else ""
+    base_name = os.path.basename(clean_configured) if clean_configured else repo_name
+
+    # 1. W trybie EXE (sys.frozen) aplikacja jest w 100% niezależna od środowiska dev/web.
+    # Repozytoria ZAWSZE znajdują się we własnym folderze cloned_repos aplikacji.
+    if getattr(sys, "frozen", False):
+        return os.path.abspath(os.path.join(REPOS_DIR, base_name))
+
+    # 2. W trybie deweloperskim / serwerowym:
+    # Priorytet ma lokalny folder cloned_repos bieżącego projektu
+    local_path = os.path.join(REPOS_DIR, base_name)
+    if os.path.exists(local_path) and os.path.isdir(local_path):
+        return os.path.abspath(local_path)
+
     candidates = []
     if configured_path:
         if os.path.isabs(configured_path):
-            candidates.append(configured_path)
+            try:
+                rel = os.path.relpath(configured_path, BASE_DIR)
+                if not rel.startswith(".."):
+                    candidates.append(configured_path)
+            except Exception:
+                pass
         else:
             candidates.append(os.path.join(BASE_DIR, configured_path))
-    
+
+    candidates.append(local_path)
     candidates.append(os.path.join(BASE_DIR, "repositories", base_name))
-    candidates.append(os.path.join(BASE_DIR, "cloned_repos", base_name))
-    candidates.append(os.path.join(REPOS_DIR, base_name))
-    
+
     for cand in candidates:
         if cand and os.path.exists(cand) and os.path.isdir(cand):
             return os.path.abspath(cand)
-            
-    return os.path.join(REPOS_DIR, base_name)
+
+    return os.path.abspath(local_path)
 
 def ensure_repository_cloned(url: str, repo_dest: str) -> bool:
     """Upewnia się, że repozytorium jest pobrane/sklonowane lokalnie do repo_dest."""
@@ -482,16 +499,56 @@ def ensure_repository_cloned(url: str, repo_dest: str) -> bool:
             
     return True
 
+SYNC_STATUS = {
+    "is_syncing": False,
+    "current_repo": "",
+    "completed": 0,
+    "total": 0
+}
+
+def get_sync_status() -> dict:
+    return dict(SYNC_STATUS)
+
 def auto_sync_repositories_in_background():
     """W tle upewnia się, że wszystkie zarejestrowane repozytoria są pobrane lokalnie."""
     repos = get_repositories()
+    missing_repos = []
     for r in repos:
         p = r.get("path")
+        target_path = resolve_repo_path(r.get("name"), p)
+        if not target_path or not os.path.exists(target_path) or not os.listdir(target_path):
+            if r.get("url"):
+                missing_repos.append((r, target_path))
+
+    if not missing_repos:
+        SYNC_STATUS["is_syncing"] = False
+        return
+
+    SYNC_STATUS["is_syncing"] = True
+    SYNC_STATUS["total"] = len(missing_repos)
+    SYNC_STATUS["completed"] = 0
+
+    for idx, (r, target_path) in enumerate(missing_repos):
+        repo_name = r.get("name", "repo")
+        SYNC_STATUS["current_repo"] = repo_name
+        SYNC_STATUS["completed"] = idx
         url = r.get("url")
-        if not p or not os.path.exists(p) or not os.listdir(p):
-            target_path = resolve_repo_path(r.get("name"), p)
-            if url:
-                ensure_repository_cloned(url, target_path)
+        if url:
+            ensure_repository_cloned(url, target_path)
+            try:
+                from backend.skills import invalidate_skills_cache
+                invalidate_skills_cache()
+            except Exception:
+                pass
+
+    SYNC_STATUS["completed"] = len(missing_repos)
+    SYNC_STATUS["is_syncing"] = False
+    SYNC_STATUS["current_repo"] = ""
+    try:
+        from backend.skills import invalidate_skills_cache
+        invalidate_skills_cache()
+    except Exception:
+        pass
 
 def get_repositories():
     repos = None
@@ -509,8 +566,10 @@ def get_repositories():
         fallback_candidates = [
             get_resource_path("repositories.json"),
             os.path.join(BASE_DIR, "repositories.json"),
-            os.path.join(os.path.dirname(BASE_DIR), "repositories.json")
         ]
+        if not getattr(sys, "frozen", False):
+            fallback_candidates.append(os.path.join(os.path.dirname(BASE_DIR), "repositories.json"))
+
         for candidate in fallback_candidates:
             if os.path.exists(candidate):
                 try:

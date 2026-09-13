@@ -1,5 +1,5 @@
 @echo off
-title Budowanie Release EXE - Antigravity Skills Manager
+title Budowanie Release EXE - AgentsSkillsManager
 setlocal enabledelayedexpansion
 
 cd /d "%~dp0"

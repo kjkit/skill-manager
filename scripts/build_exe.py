@@ -23,7 +23,7 @@ def build():
     desktop_entry = os.path.join(base_dir, "desktop.py")
     
     build_temp_dir = os.path.join(base_dir, "build")
-    spec_file = os.path.join(base_dir, "AntigravitySkillsManager.spec")
+    spec_file = os.path.join(base_dir, "AgentsSkillsManager.spec")
 
     def remove_readonly(func, p, excinfo):
         try:
@@ -52,7 +52,7 @@ def build():
 
     cmd = [
         sys.executable, "-m", "PyInstaller",
-        "--name", "AntigravitySkillsManager",
+        "--name", "AgentsSkillsManager",
         "--onefile",
         "--noconsole",
         "--distpath", release_dir,
@@ -107,7 +107,7 @@ def build():
             pass
 
     if result.returncode == 0:
-        exe_path = os.path.join(release_dir, "AntigravitySkillsManager.exe")
+        exe_path = os.path.join(release_dir, "AgentsSkillsManager.exe")
         print("\n====================================================")
         print("[SUKCES] Nowa czysta wersja .EXE została pomyślnie wygenerowana!")
         print(f"-> Lokalizacja: {exe_path}")

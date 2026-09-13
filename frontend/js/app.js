@@ -1619,6 +1619,13 @@ async function handleSkillAction(name, path, repo_name, btn, action, targetLocat
             const data = await res.json();
             
             if (data.status === 'success') {
+                if (data.adapter) {
+                    if (data.adapter.available) {
+                        console.info(`%c[AgentsSkillsManager] [Adaptacja AI] Agent CLI jest DOSTĘPNY (${data.adapter.engine}): ${data.adapter.message}`, 'color: #10b981; font-weight: bold;');
+                    } else {
+                        console.warn(`%c[AgentsSkillsManager] [Adaptacja AI] Agent CLI jest NIEDOSTĘPNY: ${data.adapter.message}`, 'color: #f59e0b; font-weight: bold;');
+                    }
+                }
                 btn.className = 'action-btn success';
                 btn.textContent = btn.classList.contains('update-btn') ? t('card.updated') : t('card.installed');
                 
@@ -2810,6 +2817,13 @@ async function installProfile(profileId) {
         });
         const result = await res.json();
         if (result.status === 'success') {
+            if (result.adapter) {
+                if (result.adapter.available) {
+                    console.info(`%c[AgentsSkillsManager] [Adaptacja AI - Profile] Agent CLI jest DOSTĘPNY (${result.adapter.engine}): ${result.adapter.message}`, 'color: #10b981; font-weight: bold;');
+                } else {
+                    console.warn(`%c[AgentsSkillsManager] [Adaptacja AI - Profile] Agent CLI jest NIEDOSTĘPNY: ${result.adapter.message}`, 'color: #f59e0b; font-weight: bold;');
+                }
+            }
             const cnt = (result.installed || []).length;
             showToast(t('toast.profile_installed', { count: cnt }), 'success');
             await init();

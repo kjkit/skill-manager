@@ -156,7 +156,7 @@ node --check frontend/js/i18n.js && node --check frontend/js/app.js
 
 ## 📦 Kompilacja do Pliku .EXE
 
-Aplikację można spakować do samodzielnego pliku wykonywalnego Windows (`release/AntigravitySkillsManager.exe`):
+Aplikację można spakować do samodzielnego pliku wykonywalnego Windows (`release/AgentsSkillsManager.exe`):
 ```bash
 python scripts/build_exe.py
 # lub używając skrótu:

@@ -20,8 +20,8 @@ const CATEGORY_TRANSLATIONS = {
 const TRANSLATIONS = {
     pl: {
         // App Header & Branding
-        "app.title": "Katalog Wszystkich Umiejętności - Antigravity Manager",
-        "brand.title": "Repozytorium Umiejętności Agenta",
+        "app.title": "AgentsSkillsManager - Katalog Umiejętności Agenta",
+        "brand.title": "AgentsSkillsManager",
         "network.online": "Online",
         "network.online.title": "Połączono z siecią (API GitHub aktywne)",
         "network.offline": "Baza lokalna",
@@ -296,8 +296,8 @@ const TRANSLATIONS = {
 
     en: {
         // App Header & Branding
-        "app.title": "All Skills Catalog - Antigravity Manager",
-        "brand.title": "Agent Skills Repository",
+        "app.title": "AgentsSkillsManager - Agent Skills Catalog",
+        "brand.title": "AgentsSkillsManager",
         "network.online": "Online",
         "network.online.title": "Connected to network (GitHub API active)",
         "network.offline": "Local DB",

@@ -11,7 +11,7 @@ from typing import Optional, Dict, Any, List
 from pathlib import Path
 from backend.config import BASE_DIR, REPO_PATH, CLI_PATH, CLAUDE_PATH, VERSIONS_CACHE_PATH, safe_remove, get_high_level_group, get_skill_categories
 from backend.repositories import get_repositories
-from backend.adapters import adapt_skill_via_cli, register_hooks, unregister_hooks
+from backend.adapters import adapt_skill_via_cli, register_hooks, unregister_hooks, get_cli_engine
 
 logger = logging.getLogger("skills_manager")
 
@@ -512,8 +512,23 @@ def install_skill(name, path, repo_name, targets, project_path=None):
         "installed_at": datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
     }
 
+    engine = get_cli_engine()
+    adapter_info = {
+        "engine": engine,
+        "available": bool(engine),
+        "message": (
+            f"Agent CLI '{engine}' jest dostępny w systemie. Uruchomiono asynchroniczną adaptację skilla '{name}'."
+            if engine else
+            f"Brak lokalnego agenta CLI (agy/claude) w systemie (PATH). Skill '{name}' zainstalowano w postaci oryginalnej (bez adaptacji AI)."
+        )
+    }
+
     def _async_adapt(dest_path, skill_name, target_sys):
         try:
+            if engine:
+                logger.info("[AgentsSkillsManager] [Adaptacja AI] Dostępny agent CLI: '%s'. Rozpoczynanie adaptacji skilla '%s' dla systemu '%s'...", engine, skill_name, target_sys)
+            else:
+                logger.info("[AgentsSkillsManager] [Adaptacja AI] Brak agenta CLI (agy/claude) w PATH. Adaptacja pominięta dla skilla '%s' (%s).", skill_name, target_sys)
             hooks_config = adapt_skill_via_cli(dest_path, skill_name, target=target_sys)
             if hooks_config:
                 register_hooks(skill_name, target_sys, hooks_config)
@@ -610,6 +625,8 @@ def install_skill(name, path, repo_name, targets, project_path=None):
                 json.dump(meta, f, indent=2, ensure_ascii=False)
         except Exception as e:
             logger.warning("Nie udało się zapisać metadanych do %s: %s", p, e)
+
+    return adapter_info
 
 def uninstall_skill(name, targets, project_path=None, path=None, repo_name=None):
     all_skills = load_skills()

@@ -116,7 +116,7 @@ class DesktopApp:
         saved_state = self._load_window_state()
         
         window = webview.create_window(
-            title="Antigravity Skills Manager",
+            title="AgentsSkillsManager",
             url=f"http://{self.host}:{self.port}",
             width=saved_state.get("width", 1280),
             height=saved_state.get("height", 850),

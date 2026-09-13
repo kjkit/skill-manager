@@ -21,7 +21,7 @@ def get_github_repo_stars(owner: str, repo: str) -> int | None:
     if not owner or not repo:
         return None
     api_url = f"https://api.github.com/repos/{owner}/{repo}"
-    req = urllib.request.Request(api_url, headers={"User-Agent": "AntigravitySkillsManager"})
+    req = urllib.request.Request(api_url, headers={"User-Agent": "AgentsSkillsManager"})
     try:
         with urllib.request.urlopen(req, timeout=10) as resp:
             if resp.status == 200:
@@ -116,7 +116,7 @@ def parse_github_repo_info(url):
 def get_remote_github_commit_sha(owner, repo):
     for branch in ["main", "master", "HEAD"]:
         api_url = f"https://api.github.com/repos/{owner}/{repo}/commits/{branch}"
-        req = urllib.request.Request(api_url, headers={"User-Agent": "AntigravitySkillsManager"})
+        req = urllib.request.Request(api_url, headers={"User-Agent": "AgentsSkillsManager"})
         try:
             with urllib.request.urlopen(req, timeout=10) as resp:
                 if resp.status == 200:
@@ -282,7 +282,7 @@ def clone_repository_with_exclusions(url: str, repo_dest: str, exclusions: list[
 
 def download_and_extract_github_zip(owner, repo, repo_path, branch="main"):
     zip_url = f"https://github.com/{owner}/{repo}/archive/refs/heads/{branch}.zip"
-    req = urllib.request.Request(zip_url, headers={"User-Agent": "AntigravitySkillsManager"})
+    req = urllib.request.Request(zip_url, headers={"User-Agent": "AgentsSkillsManager"})
     
     zip_bytes = None
     try:
@@ -290,7 +290,7 @@ def download_and_extract_github_zip(owner, repo, repo_path, branch="main"):
             zip_bytes = resp.read()
     except Exception:
         zip_url = f"https://github.com/{owner}/{repo}/archive/HEAD.zip"
-        req = urllib.request.Request(zip_url, headers={"User-Agent": "AntigravitySkillsManager"})
+        req = urllib.request.Request(zip_url, headers={"User-Agent": "AgentsSkillsManager"})
         with urllib.request.urlopen(req, timeout=60) as resp:
             zip_bytes = resp.read()
 

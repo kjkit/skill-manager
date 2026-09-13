@@ -120,9 +120,20 @@ def install_profile_skills(profile_id: str, targets: str = "gemini,claude", proj
             logger.error("Błąd instalacji skilla %s z profilu: %s", skill_name, e)
             failed.append({"name": skill_name, "reason": str(e)})
 
+    from backend.adapters import get_cli_engine
+    engine = get_cli_engine()
     return {
         "status": "success",
         "profile_id": profile_id,
         "installed": installed,
-        "failed": failed
+        "failed": failed,
+        "adapter": {
+            "engine": engine,
+            "available": bool(engine),
+            "message": (
+                f"Dostępny agent CLI: '{engine}'. Rozpoczęto adaptację skilli profilu w tle."
+                if engine else
+                "Brak lokalnego agenta CLI (agy/claude). Skille z profilu zainstalowano bez adaptacji AI."
+            )
+        }
     }

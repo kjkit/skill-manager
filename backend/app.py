@@ -34,7 +34,7 @@ def _background_startup():
 
 threading.Thread(target=_background_startup, daemon=True).start()
 
-app = FastAPI(title="Antigravity Skills Manager")
+app = FastAPI(title="AgentsSkillsManager")
 
 app.add_middleware(
     CORSMiddleware,
@@ -113,8 +113,12 @@ def api_post_install_skill(
     project_path: str = Query(None)
 ):
     try:
-        install_skill(name, path, repo_name, targets, project_path)
-        return {"status": "success", "message": f"Skill '{name}' installed successfully."}
+        adapter_info = install_skill(name, path, repo_name, targets, project_path)
+        return {
+            "status": "success",
+            "message": f"Skill '{name}' installed successfully.",
+            "adapter": adapter_info
+        }
     except FileNotFoundError as e:
         raise HTTPException(status_code=404, detail=str(e))
     except Exception as e:

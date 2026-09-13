@@ -1,5 +1,5 @@
 @echo off
-title Antigravity Skills Manager
+title AgentsSkillsManager
 setlocal enabledelayedexpansion
 
 :: Ustawienie katalogu roboczego i PYTHONPATH
@@ -7,7 +7,7 @@ cd /d "%~dp0"
 set "PYTHONPATH=%~dp0"
 
 echo ====================================================
-echo Uruchamianie Antigravity Skills Manager...
+echo Uruchamianie AgentsSkillsManager...
 echo ====================================================
 
 :: Sprawdzenie czy Python jest zainstalowany

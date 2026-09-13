@@ -1,12 +1,12 @@
 @echo off
-title Antigravity Skills Manager (Desktop Mode)
+title AgentsSkillsManager (Desktop Mode)
 setlocal enabledelayedexpansion
 
 cd /d "%~dp0"
 set "PYTHONPATH=%~dp0"
 
 echo ====================================================
-echo Uruchamianie Antigravity Skills Manager (Tryb Desktop)
+echo Uruchamianie AgentsSkillsManager (Tryb Desktop)
 echo ====================================================
 
 python --version >nul 2>&1

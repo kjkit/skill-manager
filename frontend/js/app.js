@@ -146,7 +146,8 @@ function updateBodyScrollLock() {
 }
 
 // Custom Theme Alert/Confirm Dialog Helper Functions
-function showCustomAlert(title, message, type = 'info') {
+// Custom Theme Alert/Confirm Dialog Helper Functions
+function showCustomAlert(title, message, type = 'info', okLabel = null) {
     return new Promise((resolve) => {
         const modal = document.getElementById('custom-dialog-modal');
         const titleEl = document.getElementById('custom-dialog-title');
@@ -161,26 +162,57 @@ function showCustomAlert(title, message, type = 'info') {
         else if (type === 'success') icon = '✅';
         
         if (iconEl) iconEl.textContent = icon;
-        titleEl.textContent = title;
-        msgEl.textContent = message;
+        if (titleEl) titleEl.textContent = title;
+        if (msgEl) msgEl.textContent = message;
         
-        cancelBtn.style.display = 'none';
+        const defaultOk = typeof t === 'function' ? t('dialog.ok') : 'OK';
+        if (okBtn) {
+            okBtn.textContent = okLabel || defaultOk;
+            okBtn.style.display = 'inline-flex';
+        }
+        if (cancelBtn) {
+            cancelBtn.style.display = 'none';
+        }
+        
         modal.classList.add('active');
         updateBodyScrollLock();
         
+        const cleanup = () => {
+            if (okBtn) {
+                okBtn.removeEventListener('click', handleOk);
+                okBtn.textContent = defaultOk;
+            }
+            document.removeEventListener('keydown', handleKey);
+        };
+
         const handleOk = () => {
             modal.classList.remove('active');
             updateBodyScrollLock();
-            okBtn.removeEventListener('click', handleOk);
+            cleanup();
             resolve();
         };
-        okBtn.addEventListener('click', handleOk);
+
+        const handleKey = (e) => {
+            if (e.key === 'Enter' || e.key === 'Escape') {
+                e.preventDefault();
+                handleOk();
+            }
+        };
+
+        if (okBtn) {
+            okBtn.addEventListener('click', handleOk);
+            okBtn.focus();
+        }
+        document.addEventListener('keydown', handleKey);
     });
 }
 
 function showCustomConfirm(title, message, okLabel = null, cancelLabel = null) {
-    if (!okLabel) okLabel = typeof t === 'function' ? t('dialog.ok') : 'OK';
-    if (!cancelLabel) cancelLabel = typeof t === 'function' ? t('dialog.cancel') : 'Anuluj';
+    const defaultOk = typeof t === 'function' ? t('dialog.ok') : 'OK';
+    const defaultCancel = typeof t === 'function' ? t('dialog.cancel') : 'Anuluj';
+    const resolvedOk = okLabel || defaultOk;
+    const resolvedCancel = cancelLabel || defaultCancel;
+
     return new Promise((resolve) => {
         const modal = document.getElementById('custom-dialog-modal');
         const titleEl = document.getElementById('custom-dialog-title');
@@ -190,16 +222,33 @@ function showCustomConfirm(title, message, okLabel = null, cancelLabel = null) {
         const iconEl = modal.querySelector('.custom-dialog-icon');
         
         if (iconEl) iconEl.textContent = '❓';
-        titleEl.textContent = title;
-        msgEl.textContent = message;
+        if (titleEl) titleEl.textContent = title;
+        if (msgEl) msgEl.textContent = message;
         
-        okBtn.textContent = okLabel;
-        cancelBtn.textContent = cancelLabel;
+        if (okBtn) {
+            okBtn.textContent = resolvedOk;
+            okBtn.style.display = 'inline-flex';
+        }
+        if (cancelBtn) {
+            cancelBtn.textContent = resolvedCancel;
+            cancelBtn.style.display = 'inline-flex';
+        }
         
-        cancelBtn.style.display = 'block';
         modal.classList.add('active');
         updateBodyScrollLock();
         
+        const cleanup = () => {
+            if (okBtn) {
+                okBtn.removeEventListener('click', handleOk);
+                okBtn.textContent = defaultOk;
+            }
+            if (cancelBtn) {
+                cancelBtn.removeEventListener('click', handleCancel);
+                cancelBtn.textContent = defaultCancel;
+            }
+            document.removeEventListener('keydown', handleKey);
+        };
+
         const handleOk = () => {
             modal.classList.remove('active');
             updateBodyScrollLock();
@@ -213,14 +262,20 @@ function showCustomConfirm(title, message, okLabel = null, cancelLabel = null) {
             cleanup();
             resolve(false);
         };
-        
-        const cleanup = () => {
-            okBtn.removeEventListener('click', handleOk);
-            cancelBtn.removeEventListener('click', handleCancel);
+
+        const handleKey = (e) => {
+            if (e.key === 'Escape') {
+                e.preventDefault();
+                handleCancel();
+            } else if (e.key === 'Enter') {
+                e.preventDefault();
+                handleOk();
+            }
         };
         
-        okBtn.addEventListener('click', handleOk);
-        cancelBtn.addEventListener('click', handleCancel);
+        if (okBtn) okBtn.addEventListener('click', handleOk);
+        if (cancelBtn) cancelBtn.addEventListener('click', handleCancel);
+        document.addEventListener('keydown', handleKey);
     });
 }
 
@@ -256,6 +311,17 @@ function showCustomPrompt(title, message, defaultValue = '') {
             });
         }
         
+        const cleanup = () => {
+            if (okBtn) {
+                okBtn.removeEventListener('click', handleOk);
+                okBtn.textContent = typeof t === 'function' ? t('dialog.ok') : 'OK';
+            }
+            if (cancelBtn) {
+                cancelBtn.removeEventListener('click', handleCancel);
+                cancelBtn.textContent = typeof t === 'function' ? t('dialog.cancel') : 'Anuluj';
+            }
+        };
+
         const handleOk = () => {
             const val = inputEl ? inputEl.value.trim() : '';
             modal.classList.remove('active');
@@ -271,53 +337,221 @@ function showCustomPrompt(title, message, defaultValue = '') {
             resolve(null);
         };
         
-        const cleanup = () => {
-            okBtn.removeEventListener('click', handleOk);
-            cancelBtn.removeEventListener('click', handleCancel);
-        };
-        
         okBtn.addEventListener('click', handleOk);
         cancelBtn.addEventListener('click', handleCancel);
     });
 }
 
 // Vulnerability Detail Modal Logic
-function showVulnerabilityDetails(skillName) {
+function showVulnerabilityDetails(skillIdentifier) {
     const modal = document.getElementById('vulnerability-modal');
+    const titleEl = document.getElementById('vulnerability-modal-title');
+    const descEl = document.getElementById('vulnerability-modal-desc');
     const listContainer = document.getElementById('vulnerability-list-container');
-    const findings = skillVulnerabilities[skillName] || [];
+    if (!modal || !listContainer) return;
+
     const isEn = typeof getCurrentLanguage === 'function' && getCurrentLanguage() === 'en';
-    
-    listContainer.innerHTML = '';
-    
-    if (findings.length === 0) {
-        listContainer.innerHTML = `<div style="color: var(--text-secondary); text-align: center; padding: 20px;">${isEn ? 'No vulnerability details available.' : 'Brak szczegółów podatności.'}</div>`;
-    } else {
-        findings.forEach(f => {
-            const severityClass = (f.severity || 'low').toLowerCase();
-            let severityLabel = severityClass.toUpperCase();
+
+    // Find skill object by uniqueKey or fallback to name
+    let skill = null;
+    if (skillsByUniqueKey && skillsByUniqueKey[skillIdentifier]) {
+        skill = skillsByUniqueKey[skillIdentifier];
+    } else if (skills && skills.length > 0) {
+        skill = skills.find(s => s.name === skillIdentifier || `${s.repo_name}:${s.path}` === skillIdentifier);
+    }
+
+    const skillName = skill ? skill.name : skillIdentifier;
+    const snykFindings = (skill && skill.vulnerabilities) || skillVulnerabilities[skillName] || [];
+    const rawRiskFindings = (skill && skill.risk_findings) || [];
+    // Filter out informational clean status strings from the issue counter
+    const riskFindings = rawRiskFindings.filter(f => !f.toLowerCase().includes('czysty prompt') && !f.toLowerCase().includes('clean prompt'));
+
+    const trustScore = (skill && skill.trust_score !== undefined) ? skill.trust_score : (snykFindings.length > 0 ? 30 : 98);
+    const riskLevel = (skill && skill.risk_level) ? skill.risk_level : (snykFindings.length > 0 ? 'high_risk' : 'safe');
+    const totalIssues = snykFindings.length + riskFindings.length;
+
+    // Update Modal Title and Description
+    if (titleEl) {
+        titleEl.innerHTML = `🛡️ ${t('modal.vuln.title', { name: escapeHtml(skillName) })}`;
+    }
+    if (descEl) {
+        descEl.textContent = t('modal.vuln.desc');
+    }
+
+    let scoreColor = '#10b981';
+    if (trustScore < 60 || riskLevel === 'high_risk' || snykFindings.length > 0) {
+        scoreColor = '#ef4444';
+    } else if (trustScore < 85 || riskLevel === 'caution') {
+        scoreColor = '#f59e0b';
+    }
+
+    let riskLevelText = t('modal.vuln.risk_safe');
+    let riskLevelColor = '#10b981';
+    if (riskLevel === 'high_risk' || snykFindings.length > 0) {
+        riskLevelText = t('modal.vuln.risk_high');
+        riskLevelColor = '#ef4444';
+    } else if (riskLevel === 'caution') {
+        riskLevelText = t('modal.vuln.risk_caution');
+        riskLevelColor = '#f59e0b';
+    }
+
+    listContainer.innerHTML = `
+        <div class="audit-scoreboard">
+            <div class="audit-score-card">
+                <span class="audit-score-label">${t('modal.vuln.trust_score')}</span>
+                <div class="audit-score-value" style="color: ${scoreColor};">
+                    🛡️ ${trustScore}<span style="font-size: 0.75rem; color: var(--text-muted); font-weight: normal;">/100</span>
+                </div>
+                <div class="audit-score-bar">
+                    <div class="audit-score-bar-fill" style="width: ${trustScore}%; background-color: ${scoreColor};"></div>
+                </div>
+            </div>
+            <div class="audit-score-card">
+                <span class="audit-score-label">${t('modal.vuln.risk_level')}</span>
+                <div class="audit-score-value" style="font-size: 0.88rem; color: ${riskLevelColor};">
+                    ${riskLevelText}
+                </div>
+            </div>
+            <div class="audit-score-card">
+                <span class="audit-score-label">${t('modal.vuln.issues_count')}</span>
+                <div class="audit-score-value" style="color: ${totalIssues > 0 ? '#ef4444' : '#10b981'};">
+                    ${totalIssues > 0 ? '⚠️ ' + totalIssues : '✅ 0'}
+                </div>
+            </div>
+        </div>
+    `;
+
+    // 1. Snyk / Code Vulnerabilities
+    if (snykFindings.length > 0) {
+        listContainer.innerHTML += `
+            <div class="audit-section-title">
+                <span>🚨</span> ${t('modal.vuln.sec_vulnerabilities', { count: snykFindings.length })}
+            </div>
+        `;
+        snykFindings.forEach(f => {
+            const sevClass = (f.severity || 'low').toLowerCase();
+            let sevLabel = sevClass.toUpperCase();
             if (isEn) {
-                severityLabel = severityClass === 'high' ? 'High' : (severityClass === 'medium' ? 'Medium' : 'Low');
+                sevLabel = sevClass === 'critical' ? 'Critical' : (sevClass === 'high' ? 'High' : (sevClass === 'medium' ? 'Medium' : 'Low'));
             } else {
-                severityLabel = severityClass === 'high' ? 'Wysoki' : (severityClass === 'medium' ? 'Średni' : 'Niski');
+                sevLabel = sevClass === 'critical' ? 'Krytyczny' : (sevClass === 'high' ? 'Wysoki' : (sevClass === 'medium' ? 'Średni' : 'Niski'));
             }
-            
             listContainer.innerHTML += `
                 <div class="vuln-item">
                     <div class="vuln-item-header">
-                        <span class="vuln-severity ${severityClass}">${severityLabel}</span>
-                        <span class="vuln-meta">${f.issue_code || 'CODE'}</span>
+                        <span class="vuln-severity ${sevClass}">${sevLabel}</span>
+                        <span class="vuln-meta">${escapeHtml(f.issue_code || 'CVE/SNYK')}</span>
                     </div>
-                    <h4 class="vuln-title">${f.title || (isEn ? 'Vulnerability' : 'Podatność')}</h4>
-                    <p class="vuln-desc">${f.description || ''}</p>
-                    <div class="vuln-meta" style="margin-top: 4px;">
-                        ${isEn ? 'File' : 'Plik'}: ${f.file || 'SKILL.md'} | ${isEn ? 'Line' : 'Linia'}: ${f.line || '?'}
+                    <h4 class="vuln-title">${escapeHtml(f.title || (isEn ? 'Vulnerability' : 'Podatność'))}</h4>
+                    <p class="vuln-desc">${escapeHtml(f.description || '')}</p>
+                    <div class="vuln-meta">
+                        ${isEn ? 'File' : 'Plik'}: <code>${escapeHtml(f.file || 'SKILL.md')}</code> ${f.line ? `| ${isEn ? 'Line' : 'Linia'}: ${f.line}` : ''}
                     </div>
                 </div>
             `;
         });
     }
-    
+
+    // 2. Behavioral & Static Analysis Risk Findings
+    if (riskFindings.length > 0) {
+        listContainer.innerHTML += `
+            <div class="audit-section-title">
+                <span>🛡️</span> ${t('modal.vuln.sec_patterns', { count: riskFindings.length })}
+            </div>
+        `;
+        riskFindings.forEach(finding => {
+            const isCrit = finding.startsWith('CRITICAL:') || finding.toLowerCase().includes('destrukcyjn') || finding.toLowerCase().includes('injection') || finding.toLowerCase().includes('sekret');
+            const cleanTitle = finding.replace(/^CRITICAL:\s*/i, '');
+
+            let explanation = '';
+            const lowerF = finding.toLowerCase();
+            if (lowerF.includes('rm -rf') || lowerF.includes('del /f') || lowerF.includes('format') || lowerF.includes('destrukcyjn')) {
+                explanation = isEn
+                    ? 'Destructive file removal command detected. Executing this may irreversibly erase critical user files, system directories, or repository files.'
+                    : 'Wykryto destrukcyjne polecenie usuwania plików. Uruchomienie tego polecenia może bezpowrotnie skasować ważne dane użytkownika, katalogi systemowe lub repozytorium.';
+            } else if (lowerF.includes('curl') || lowerF.includes('wget') || lowerF.includes('invoke-webrequest') || lowerF.includes('iex')) {
+                explanation = isEn
+                    ? 'Piped web script execution detected (curl | bash). Downloading and running code directly from the web without checksum verification allows remote code execution.'
+                    : 'Wykryto bezpośrednie pobieranie i uruchamianie kodu z sieci (pipeline execution: curl | bash). Skrypt może zostać podmieniony w locie i przejąć kontrolę nad maszyną.';
+            } else if (lowerF.includes('.env') || lowerF.includes('id_rsa') || lowerF.includes('credentials') || lowerF.includes('sekret')) {
+                explanation = isEn
+                    ? 'Attempt to access private keys, cloud credentials, or secrets (.env/id_rsa). AI agents might inadvertently leak these tokens in outputs.'
+                    : 'Próba dostępu do kluczy prywatnych, danych uwierzytelniających chmury lub zmiennych środowiskowych (.env/id_rsa). Może prowadzić do wycieku tokenów i haseł.';
+            } else if (lowerF.includes('prompt injection') || lowerF.includes('ignore previous') || lowerF.includes('jailbreak') || lowerF.includes('override')) {
+                explanation = isEn
+                    ? 'Prompt injection or jailbreak attempt detected. This instruction tries to override the AI agent system prompt and subvert security guardrails.'
+                    : 'Wykryto wzorzec próby ominięcia reguł modelu językowego (Prompt Injection / Jailbreak), mający na celu zignorowanie instrukcji bezpieczeństwa i ograniczeń agenta.';
+            } else if (lowerF.includes('wykonywalne bloki') || lowerF.includes('skryptowe')) {
+                explanation = isEn
+                    ? 'Skill instructions contain executable shell blocks (bash/powershell). The AI agent may propose or run these terminal commands on your computer.'
+                    : 'Instrukcja skilla zawiera wykonywalne bloki terminala (bash, powershell, bat). Agent AI może proponować uruchomienie tych skryptów w Twoim systemie.';
+            } else if (lowerF.includes('instalacja pakietów') || lowerF.includes('npm') || lowerF.includes('pip')) {
+                explanation = isEn
+                    ? 'Skill suggests installing global or project packages (npm/pip/cargo). Verify that the packages come from trusted publishers.'
+                    : 'Skill wymaga instalacji pakietów zewnętrznych (npm/pip/cargo). Sprawdź nazwy instalowanych pakietów przed uruchomieniem, aby uniknąć typosquattingu.';
+            } else if (lowerF.includes('git')) {
+                explanation = isEn
+                    ? 'Skill executes version control operations (commit/push/reset). Guard against unintended history rewrites or unauthorized commits.'
+                    : 'Skill zawiera instrukcje operacji na repozytorium Git (commit, push, rebase). Zgodnie z regułami agy upewnij się, że nie modyfikuje niechcianych gałęzi.';
+            } else if (lowerF.includes('sudo') || lowerF.includes('uprawnień') || lowerF.includes('chmod')) {
+                explanation = isEn
+                    ? 'Elevated or administrative privileges requested. Exercise caution when granting root/admin permissions to AI workflows.'
+                    : 'Skill wymaga podwyższonych uprawnień (sudo / chmod +x / administrator). Nadawaj uprawnienia administracyjne wyłącznie zaufanym narzędziom.';
+            } else {
+                explanation = isEn
+                    ? 'Static analysis pattern flagged this line as requiring user verification before execution.'
+                    : 'Analiza statyczna wskazała ten element jako wymagający weryfikacji przed zatwierdzeniem przez użytkownika.';
+            }
+
+            const sevClass = isCrit ? 'critical' : 'medium';
+            const sevLabel = isCrit ? (isEn ? 'CRITICAL' : 'KRYTYCZNY') : (isEn ? 'CAUTION' : 'UWAGA');
+
+            listContainer.innerHTML += `
+                <div class="vuln-item">
+                    <div class="vuln-item-header">
+                        <span class="vuln-severity ${sevClass}">${sevLabel}</span>
+                        <span class="vuln-meta">${isCrit ? 'STATIC-ANALYSIS [HIGH]' : 'STATIC-ANALYSIS [WARN]'}</span>
+                    </div>
+                    <h4 class="vuln-title">${escapeHtml(cleanTitle)}</h4>
+                    <p class="vuln-desc">${escapeHtml(explanation)}</p>
+                </div>
+            `;
+        });
+    }
+
+    // 3. Clean State
+    if (totalIssues === 0) {
+        listContainer.innerHTML += `
+            <div class="vuln-item" style="border-color: rgba(16, 185, 129, 0.3); background: rgba(16, 185, 129, 0.05);">
+                <div class="vuln-item-header">
+                    <span class="vuln-severity" style="background: rgba(16, 185, 129, 0.2); color: #10b981; border: 1px solid rgba(16, 185, 129, 0.4);">
+                        ${isEn ? 'CLEAN' : 'CZYSTY'}
+                    </span>
+                    <span class="vuln-meta">SEC-AUDIT [PASS]</span>
+                </div>
+                <h4 class="vuln-title" style="color: #10b981;">${t('modal.vuln.sec_clean_title')}</h4>
+                <p class="vuln-desc">${t('modal.vuln.sec_clean_desc')}</p>
+            </div>
+        `;
+    }
+
+    // 4. Actionable Advice Box
+    let adviceText = t('modal.vuln.advice_safe');
+    if (riskLevel === 'high_risk' || snykFindings.length > 0) {
+        adviceText = t('modal.vuln.advice_high');
+    } else if (riskLevel === 'caution') {
+        adviceText = t('modal.vuln.advice_caution');
+    }
+
+    listContainer.innerHTML += `
+        <div class="audit-advice-box">
+            <div class="audit-advice-title">
+                <span>💡</span> ${t('modal.vuln.advice_title')}
+            </div>
+            <div>${adviceText}</div>
+        </div>
+    `;
+
     modal.classList.add('active');
     updateBodyScrollLock();
 }
@@ -781,7 +1015,21 @@ function createSkillCardElement(s) {
     const escapedPath = s.path.replace(/'/g, "\\'");
     const repoName = s.repo_name || 'agentic-awesome-skills';
 
-    if (isInstalled) {
+    const isCurrentGlobal = activeSystem === 'gemini' ? status.isGlobalGemini : status.isGlobalClaude;
+    const isCurrentProj = activeSystem === 'gemini' ? status.isProjGemini : status.isProjClaude;
+    const isInstalledAnywhere = isCurrentGlobal || isCurrentProj;
+
+    if (!isInstalledAnywhere) {
+        // Case 1: Nie zainstalowany nigdzie
+        buttonGroupHtml = `
+            <div class="button-group three-btn">
+                <a href="${s.abs_path}" class="explore-btn" target="_blank" title="${t('card.explore.title')}">${t('card.explore')}</a>
+                <button class="action-btn edit-btn" onclick="openSkillEditorModal('${escapedName}', '${escapedPath}', '${repoName}')" title="${t('card.edit.title')}">${t('card.edit')}</button>
+                <button class="action-btn install-btn" onclick="handleSkillAction('${escapedName}', '${escapedPath}', '${repoName}', this, 'install')" title="${t('card.install.title')}">${t('card.install')}</button>
+            </div>
+        `;
+    } else if (isCurrentGlobal && isCurrentProj) {
+        // Case 2: Zainstalowany zarówno globalnie, jak i w projekcie
         if (hasUpdate) {
             buttonGroupHtml = `
                 <div class="button-group four-btn">
@@ -800,27 +1048,47 @@ function createSkillCardElement(s) {
                 </div>
             `;
         }
-    } else {
+    } else if (isCurrentGlobal && !isCurrentProj) {
+        // Case 3: Zainstalowany tylko globalnie
+        if (projectPath) {
+            // Mamy aktywny projekt -> umożliwiamy doinstalowanie do projektu
+            buttonGroupHtml = `
+                <div class="button-group four-btn">
+                    <a href="${s.abs_path}" class="explore-btn" target="_blank" title="${t('card.explore.title')}">${t('card.explore')}</a>
+                    <button class="action-btn edit-btn" onclick="openSkillEditorModal('${escapedName}', '${escapedPath}', '${repoName}')" title="${t('card.edit.title')}">${t('card.edit')}</button>
+                    <button class="action-btn install-btn project-install-btn" onclick="handleSkillAction('${escapedName}', '${escapedPath}', '${repoName}', this, 'install', 'project')" title="${t('card.install_project.title')}">${t('card.install_project')}</button>
+                    <button class="action-btn uninstall-btn" onclick="handleSkillAction('${escapedName}', '${escapedPath}', '${repoName}', this, 'uninstall', 'global')" title="${t('card.uninstall_global.title')}">${t('card.uninstall')}</button>
+                </div>
+            `;
+        } else {
+            if (hasUpdate) {
+                buttonGroupHtml = `
+                    <div class="button-group four-btn">
+                        <a href="${s.abs_path}" class="explore-btn" target="_blank" title="${t('card.explore.title')}">${t('card.explore')}</a>
+                        <button class="action-btn edit-btn" onclick="openSkillEditorModal('${escapedName}', '${escapedPath}', '${repoName}')" title="${t('card.edit.title')}">${t('card.edit')}</button>
+                        <button class="action-btn update-btn" onclick="handleSkillAction('${escapedName}', '${escapedPath}', '${repoName}', this, 'install', 'global')" title="${t('card.update.title')}">${t('card.update')}</button>
+                        <button class="action-btn uninstall-btn" onclick="handleSkillAction('${escapedName}', '${escapedPath}', '${repoName}', this, 'uninstall', 'global')" title="${t('card.uninstall_global.title')}">${t('card.uninstall')}</button>
+                    </div>
+                `;
+            } else {
+                buttonGroupHtml = `
+                    <div class="button-group three-btn">
+                        <a href="${s.abs_path}" class="explore-btn" target="_blank" title="${t('card.explore.title')}">${t('card.explore')}</a>
+                        <button class="action-btn edit-btn" onclick="openSkillEditorModal('${escapedName}', '${escapedPath}', '${repoName}')" title="${t('card.edit.title')}">${t('card.edit')}</button>
+                        <button class="action-btn uninstall-btn" onclick="handleSkillAction('${escapedName}', '${escapedPath}', '${repoName}', this, 'uninstall', 'global')" title="${t('card.uninstall_global.title')}">${t('card.uninstall')}</button>
+                    </div>
+                `;
+            }
+        }
+    } else if (!isCurrentGlobal && isCurrentProj) {
+        // Case 4: Zainstalowany tylko w projekcie -> umożliwiamy doinstalowanie globalnie
         buttonGroupHtml = `
-            <div class="button-group three-btn">
+            <div class="button-group four-btn">
                 <a href="${s.abs_path}" class="explore-btn" target="_blank" title="${t('card.explore.title')}">${t('card.explore')}</a>
                 <button class="action-btn edit-btn" onclick="openSkillEditorModal('${escapedName}', '${escapedPath}', '${repoName}')" title="${t('card.edit.title')}">${t('card.edit')}</button>
-                <button class="action-btn install-btn" onclick="handleSkillAction('${escapedName}', '${escapedPath}', '${repoName}', this, 'install')" title="${t('card.install.title')}">${t('card.install')}</button>
+                <button class="action-btn install-btn global-install-btn" onclick="handleSkillAction('${escapedName}', '${escapedPath}', '${repoName}', this, 'install', 'global')" title="${t('card.install_global.title')}">${t('card.install_global')}</button>
+                <button class="action-btn uninstall-btn" onclick="handleSkillAction('${escapedName}', '${escapedPath}', '${repoName}', this, 'uninstall', 'project')" title="${t('card.uninstall_project.title')}">${t('card.uninstall')}</button>
             </div>
-        `;
-    }
-
-    let securityBadgeHtml = '';
-    if (s.security_status === 'vulnerable') {
-        const vulnCount = s.vulnerabilities ? s.vulnerabilities.length : 0;
-        securityBadgeHtml = `
-            <div class="security-badge vulnerable" onclick="showVulnerabilityDetails('${escapedName}')" title="${t('card.sec_vulnerable.title')}">
-                ${t('card.sec_vulnerable', { count: vulnCount })}
-            </div>
-        `;
-    } else {
-        securityBadgeHtml = `
-            <div class="security-badge clean">${t('card.sec_clean')}</div>
         `;
     }
 
@@ -858,13 +1126,17 @@ function createSkillCardElement(s) {
     const riskLevel = s.risk_level || 'safe';
     const riskReasons = (s.risk_findings || []).join(', ');
     const tooltipText = escapeHtml(riskReasons ? t('card.security_analysis', { findings: riskReasons }) : t('card.clean_prompt'));
+    const escapedUniqueKey = uniqueKey.replace(/'/g, "\\'");
 
-    if (riskLevel === 'high_risk') {
-        trustBadgeHtml = `<span class="trust-badge high_risk" title="${tooltipText}">${t('card.trust_high_risk', { score: trustScore })}</span>`;
+    if (s.security_status === 'vulnerable') {
+        const vulnCount = s.vulnerabilities ? s.vulnerabilities.length : 0;
+        trustBadgeHtml = `<span class="trust-badge high_risk clickable" onclick="showVulnerabilityDetails('${escapedUniqueKey}')" title="${t('card.sec_vulnerable.title')} (${tooltipText})">${t('card.trust_vulnerable', { count: vulnCount, score: trustScore })}</span>`;
+    } else if (riskLevel === 'high_risk') {
+        trustBadgeHtml = `<span class="trust-badge high_risk clickable" onclick="showVulnerabilityDetails('${escapedUniqueKey}')" title="${tooltipText}">${t('card.trust_high_risk', { score: trustScore })}</span>`;
     } else if (riskLevel === 'caution') {
-        trustBadgeHtml = `<span class="trust-badge caution" title="${tooltipText}">${t('card.trust_caution', { score: trustScore })}</span>`;
+        trustBadgeHtml = `<span class="trust-badge caution clickable" onclick="showVulnerabilityDetails('${escapedUniqueKey}')" title="${tooltipText}">${t('card.trust_caution', { score: trustScore })}</span>`;
     } else {
-        trustBadgeHtml = `<span class="trust-badge safe" title="${tooltipText}">${t('card.trust_safe', { score: trustScore })}</span>`;
+        trustBadgeHtml = `<span class="trust-badge safe clickable" onclick="showVulnerabilityDetails('${escapedUniqueKey}')" title="${tooltipText}">${t('card.trust_safe', { score: trustScore })}</span>`;
     }
 
     const yesStr = t('card.indicator_yes');
@@ -888,7 +1160,6 @@ function createSkillCardElement(s) {
             </div>
             <div class="skill-name">${safeName} ${repoDistinguishBadge} ${updateBadgeHtml} ${customBadgeHtml}</div>
             <div class="skill-desc" title="${safeDesc}">${safeDesc}</div>
-            ${securityBadgeHtml}
             ${conflictBadgeHtml}
         </div>
         <div class="card-footer" style="display: flex; flex-direction: column; gap: 8px; width: 100%;">
@@ -1241,7 +1512,7 @@ function filterSkills() {
     setupInfiniteScrollObserver();
 }
 
-async function handleSkillAction(name, path, repo_name, btn, action) {
+async function handleSkillAction(name, path, repo_name, btn, action, targetLocation = null) {
     const isUninstall = action === 'uninstall';
     btn.disabled = true;
     
@@ -1250,7 +1521,11 @@ async function handleSkillAction(name, path, repo_name, btn, action) {
         const isProj = (activeSystem === 'gemini' ? installedGeminiProject : installedClaudeProject).has(name);
         
         let targetProjPath = null;
-        if (isGlobal && isProj && projectPath) {
+        if (targetLocation === 'project') {
+            targetProjPath = projectPath;
+        } else if (targetLocation === 'global') {
+            targetProjPath = null;
+        } else if (isGlobal && isProj && projectPath) {
             const choice = await showCustomConfirm(
                 t('dialog.uninstall_loc_title'),
                 t('dialog.uninstall_loc_msg', { name }),
@@ -1317,7 +1592,11 @@ async function handleSkillAction(name, path, repo_name, btn, action) {
         }
 
         let targetProjPath = null;
-        if (projectPath) {
+        if (targetLocation === 'project') {
+            targetProjPath = projectPath;
+        } else if (targetLocation === 'global') {
+            targetProjPath = null;
+        } else if (projectPath) {
             const folderName = projectPath.split(/[\\/]/).pop();
             const choice = await showCustomConfirm(
                 t('dialog.install_loc_title'),

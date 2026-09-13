@@ -32,7 +32,7 @@ HIGH_RISK_PATTERNS = [
 ]
 
 CAUTION_PATTERNS = [
-    (r"```(bash|sh|shell|powershell|pwsh|cmd|bat)[\s\S]*?```", "Skill zawiera wykonywalne bloki skryptowe powłoki"),
+    (r"(?s)```(bash|sh|shell|powershell|pwsh|cmd|bat).*?```", "Skill zawiera wykonywalne bloki skryptowe powłoki"),
     (r"\b(npm|pnpm|yarn|pip|cargo|go)\s+install\b", "Instalacja pakietów systemowych / zależności"),
     (r"\bgit\s+(push|commit|rebase|reset)\b", "Wykonywanie komend wersjonowania Git"),
     (r"\bdocker\s+(run|exec|build)\b", "Zarządzanie kontenerami Docker"),

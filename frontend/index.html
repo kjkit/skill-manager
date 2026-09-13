@@ -266,20 +266,20 @@
         </div>
     </div>
 
-    <!-- Snyk Vulnerability details Modal -->
+    <!-- Security Vulnerability & Audit Details Modal -->
     <div class="modal-overlay" id="vulnerability-modal">
-        <div class="modal-content" style="max-width: 600px;">
+        <div class="modal-content" style="max-width: 680px; width: 92%; max-height: 90vh; display: flex; flex-direction: column;">
             <div class="modal-header">
-                <h2 style="color: #ef4444; display: flex; align-items: center; gap: 8px;" data-i18n="modal.vuln.title">
-                    ⚠️ Wykryte podatności bezpieczeństwa
+                <h2 id="vulnerability-modal-title" style="color: #fff; display: flex; align-items: center; gap: 8px;">
+                    🛡️ Raport Bezpieczeństwa
                 </h2>
                 <button class="modal-close" onclick="closeVulnerabilityModal()" aria-label="Zamknij okno modalne">&times;</button>
             </div>
-            <div class="modal-body" style="padding-top: 10px;">
-                <p style="font-size: 0.9rem; color: var(--text-secondary); margin-bottom: 20px;" data-i18n="modal.vuln.desc">
-                    Poniższa lista zawiera luki bezpieczeństwa wykryte w plikach skilla przez Snyk Agent Scan oraz lokalny static-check.
+            <div class="modal-body" style="padding-top: 10px; overflow-y: auto; flex: 1;">
+                <p id="vulnerability-modal-desc" style="font-size: 0.85rem; color: var(--text-secondary); margin-bottom: 16px;">
+                    Poniższa lista zawiera luki bezpieczeństwa wykryte w plikach skilla przez audyt bezpieczeństwa i lokalny static-check.
                 </p>
-                <div id="vulnerability-list-container" style="display: flex; flex-direction: column; gap: 16px; max-height: 400px; overflow-y: auto; padding-right: 8px;">
+                <div id="vulnerability-list-container" style="display: flex; flex-direction: column; gap: 12px; padding-right: 4px;">
                     <!-- Vulnerability items loaded dynamically -->
                 </div>
             </div>

@@ -17,7 +17,7 @@ if %errorlevel% equ 0 (
     python -m pip install pyinstaller "pywebview>=5.0.0"
 )
 
-python build_exe.py
+python scripts\build_exe.py
 
 if %errorlevel% neq 0 (
     echo [BLAD] Wystapil blad podczas budowania pliku EXE.

@@ -100,21 +100,40 @@ SKILLE/
 │   ├── profiles.py               # Obsługa pakietów skilli (Skill Bundles & Stacks)
 │   ├── rules_guard.py            # Strażnik reguł agentów AI (SecOps & Guardrails)
 │   ├── security.py               # Audyt statyczny, kalkulacja Trust Score & reguły podatności
+│   ├── fs_explorer.py            # Wbudowany eksplorator systemu plików
+│   ├── select_folder.py          # Natywny selektor katalogów
 │   ├── adapters.py               # Asynchroniczna adaptacja skryptów powłoki pod OS
 │   └── config.py                 # Konfiguracja środowiska, ścieżki i mapowanie kategorii
-├── frontend/                     # Interfejs WWW & Desktop
+├── frontend/                     # Modułowy interfejs WWW & Desktop
 │   ├── index.html                # Główny szablon z semantyką ARIA i znacznikami i18n
-│   ├── styles.css                # Style, design tokeny, ciemny motyw, animacje 60fps
-│   ├── app.js                    # Logika UI, dynamiczne renderowanie, filtry, okna dialogowe
-│   └── i18n.js                   # Moduł internacjonalizacji (słowniki PL/EN, detekcja, switch)
+│   ├── explore_dir.html          # Szablon podglądu katalogu
+│   ├── explore_file.html         # Szablon podglądu pojedynczego pliku
+│   ├── css/                      # Arkusze stylów
+│   │   └── styles.css            # Style, design tokeny, ciemny motyw, animacje 60fps
+│   ├── js/                       # Logika JavaScript i lokalizacja
+│   │   ├── app.js                # Logika UI, dynamiczne renderowanie, filtry, okna dialogowe
+│   │   └── i18n.js               # Moduł internacjonalizacji (słowniki PL/EN, detekcja, switch)
+│   └── assets/                   # Zasoby graficzne i ikony
+│       ├── icon-192.png
+│       └── icon-512.png
+├── docs/                         # Dokumentacja projektowa i raporty
+│   ├── plans/                    # Zatwierdzone plany architektoniczne
+│   └── reports/                  # Raporty biznesowe i analityczne (docx/pdf)
+├── scripts/                      # Skrypty narzędziowe i automatyzacji
+│   └── build_exe.py              # Kompilator wersji samodzielnej .EXE
 ├── tests/                        # Testy jednostkowe i integracyjne
+│   ├── test_skills_manager.py           # Testy menedżera umiejętności
 │   ├── test_profiles_and_guardrails.py  # Testy profili i strażnika reguł
 │   ├── test_security_analyzer.py        # Testy analizatora bezpieczeństwa i Trust Score
 │   └── test_search_algorithm.js         # Testy algorytmu scoringu wyszukiwania (AND)
 ├── profiles.json                 # Baza profili i pakietów narzędzi
 ├── repositories.json             # Rejestr repozytoriów skilli ze statystykami gwiazdek
+├── pyproject.toml                # Standard PEP 518/621 + konfiguracja pytest/ruff
+├── requirements.txt              # Standardowa lista zależności pip
 ├── desktop.py                    # Wrapper desktopowy z oknem pywebview
-├── build_exe.py                  # Skrypt kompilacji do formatu .EXE
+├── build.bat                     # 1-click skrót budowania wersji .EXE
+├── run.bat                       # 1-click skrót startu serwera webowego
+├── run_desktop.bat               # 1-click skrót startu aplikacji desktopowej
 ├── LICENSE                       # Licencja MIT
 └── README.md                     # Dokumentacja projektu
 ```
@@ -130,16 +149,18 @@ python -m unittest discover tests
 
 Weryfikacja składni JavaScript:
 ```bash
-node --check frontend/i18n.js && node --check frontend/app.js
+node --check frontend/js/i18n.js && node --check frontend/js/app.js
 ```
 
 ---
 
 ## 📦 Kompilacja do Pliku .EXE
 
-Aplikację można spakować do samodzielnego pliku wykonywalnego Windows (`dist/AntigravitySkillsManager.exe`):
+Aplikację można spakować do samodzielnego pliku wykonywalnego Windows (`release/AntigravitySkillsManager.exe`):
 ```bash
-python build_exe.py
+python scripts/build_exe.py
+# lub używając skrótu:
+build.bat
 ```
 
 ---

@@ -328,6 +328,8 @@ function closeVulnerabilityModal() {
         modal.classList.remove('active');
         updateBodyScrollLock();
     }
+}
+
 let syncPollInterval = null;
 
 async function checkSyncStatus() {

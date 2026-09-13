@@ -30,8 +30,8 @@ cloned_repos/
 # Logs
 *.log
 
-# Local documentation & plans
-/docs/
+# Local documentation & plans (tracked)
+# /docs/
 
 # Local agent metadata
 .agents/

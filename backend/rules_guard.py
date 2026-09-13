@@ -1,3 +1,21 @@
+# ==============================================================================
+# MODUŁ ZARZĄDZANIA REGUŁAMI AGENTÓW (AGENT GOVERNANCE & GUARDRAILS PEP)
+#
+# Analiza Wymagań Zarządczych i Zgodności (REQ-GOV-01):
+# Autonomiczne agenty AI (np. Google Antigravity, Claude Code) posiadają wysokie uprawnienia
+# wykonawcze w systemie operacyjnym (narzędzia Bash, Write, Edit).
+# Bez odpowiednich ograniczeń (Guardrails), błąd modelu (halucynacja) lub niejednoznaczne
+# polecenie użytkownika może doprowadzić do:
+# - Nieautoryzowanego wypchnięcia kodu do repozytorium zdalnego (Git Guard).
+# - Wycieku kluczy API i danych wrażliwych do logów lub kontekstu LLM (Secrets Shield).
+# - Pozostawienia otwartych portów sieciowych i wiszących procesów serwera (Server Lifecycle).
+# - Nieodwracalnego usunięcia danych z dysku (Destructive Sandbox).
+#
+# Architektura punktu egzekucji (Policy Enforcement Point - PEP):
+# Moduł wstrzykuje predefiniowane reguły do plików konfiguracyjnych agentów
+# w zasięgu globalnym (~/.gemini/antigravity-cli/rules) lub projektowym (.agents/rules).
+# ==============================================================================
+
 import os
 from pathlib import Path
 from typing import List, Dict, Any, Optional

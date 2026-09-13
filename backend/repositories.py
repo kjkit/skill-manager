@@ -128,6 +128,24 @@ def get_remote_github_commit_sha(owner, repo):
             continue
     return None, None
 
+# ==============================================================================
+# SEKCJA BEZPIECZEŃSTWA: WYKLUCZENIA ZASOBÓW (SECURITY & ATTACK SURFACE REDUCTION)
+#
+# Kontekst analityczny (Wymaganie REQ-SEC-01):
+# Repozytorium 'agentic-awesome-skills' (oraz jego forki) zawiera katalog 'pentest-tools'
+# z ofensywnymi skryptami penetracyjnymi (POC exploitów, generatory payloadów).
+# Narzędzia antywirusowe (Windows Defender, EDR) na stacjach deweloperskich blokują
+# cały proces klonowania lub poddają pliki kwarantannie, uniemożliwiając pracę.
+#
+# Decyzja architektoniczna:
+# Wykluczenie katalogu 'pentest-tools' na najniższym możliwym poziomie (przed zapisem na dysk).
+# W tym celu zaimplementowano dwupoziomowy mechanizm obronny (Defense-in-Depth):
+# 1. Na poziomie Git: 'git sparse-checkout' w połączeniu z filtrem blobów ('--filter=blob:none'),
+#    co sprawia, że pliki ze złośliwymi sygnaturami w ogóle nie są pobierane z sieci.
+# 2. Na poziomie archiwum ZIP (fallback): filtr pomijający pliki w strumieniu ZipFile,
+#    zabezpieczający przed zapisem na dysk w środowiskach bez klienta Git.
+# ==============================================================================
+
 REPO_EXCLUDED_PATTERNS = {
     "agentic-awesome-skills": ["pentest-tools"],
     "https://github.com/sickn33/agentic-awesome-skills.git": ["pentest-tools"],
@@ -135,32 +153,49 @@ REPO_EXCLUDED_PATTERNS = {
 }
 
 def get_repo_exclusions(url_or_name: str) -> list[str]:
-    """Zwraca listę folderów/wzorców wykluczonych z pobierania i indeksowania dla danego repozytorium."""
+    """
+    Identyfikator reguł wykluczeń na podstawie metadanych repozytorium.
+    
+    Analiza przepływu:
+    Parametr wejściowy 'url_or_name' jest normalizowany do małych liter w celu eliminacji
+    podatności na ominięcie filtra poprzez zróżnicowaną wielkość znaków (np. 'SickN33').
+    Zwraca listę zdefiniowanych wzorców katalogów podlegających bezwzględnej blokadzie.
+    """
     if not url_or_name:
         return []
     url_lower = str(url_or_name).lower().strip()
     for key, exclusions in REPO_EXCLUDED_PATTERNS.items():
         if key.lower() in url_lower:
             return list(exclusions)
+    # Reguła heurystyczna: zabezpieczenie dla forków i alternatywnych URL-i repozytorium
     if "agentic-awesome-skills" in url_lower or "sickn33" in url_lower:
         return ["pentest-tools"]
     return []
 
 def apply_repo_exclusions_if_needed(repo_path: str, url_or_name: str):
     """
-    Konfiguruje git sparse-checkout (jeśli repozytorium używa git), aby nigdy nie pobierać/nie sprawdzać
-    wykluczonych katalogów (np. pentest-tools ze złośliwym kodem), oraz usuwa je fizycznie z dysku.
+    Procedura hardeningowa dla istniejących repozytoriów Git na dysku.
+    
+    Uzasadnienie projektowe:
+    W przypadku gdy użytkownik posiadał już wcześniej sklonowane repozytorium (przed
+    wprowadzeniem reguły REQ-SEC-01), ta funkcja doprowadza stan repozytorium do zgodności:
+    a) Inicjalizuje i wymusza konfigurację sparse-checkout (tryb no-cone dla obsługi masek wielopoziomowych).
+    b) Definiuje maski wykluczające (!**/pentest-tools/**) dla wszystkich podkatalogów i pluginów.
+    c) Dokonuje checkoutu czyszczącego drzewo robocze bez pobierania wykluczonych plików.
+    d) Fizycznie usuwa ewentualne pozostałości z dysku w celach audytowych.
     """
     exclusions = get_repo_exclusions(url_or_name)
     if not exclusions or not repo_path or not os.path.exists(repo_path):
         return
 
-    # 1. Konfiguracja git sparse-checkout, by git pull i checkout nigdy nie tworzyły tych folderów
+    # Krok 1: Weryfikacja obecności metadanych Git (.git) i narzędzia w środowisku
     git_dir = os.path.join(repo_path, ".git")
     if is_git_available() and os.path.exists(git_dir):
         try:
             git_env = os.environ.copy()
-            git_env["GIT_TERMINAL_PROMPT"] = "0"
+            git_env["GIT_TERMINAL_PROMPT"] = "0"  # Ochrona przed zawieszeniem procesu na monitach autoryzacji
+            
+            # Inicjalizacja trybu no-cone pozwalającego na definiowanie negatywnych wzorców glob
             subprocess.run(
                 ["git", "sparse-checkout", "init", "--no-cone"],
                 cwd=repo_path,
@@ -170,9 +205,12 @@ def apply_repo_exclusions_if_needed(repo_path: str, url_or_name: str):
                 timeout=15,
                 creationflags=CREATE_NO_WINDOW
             )
+            
+            # Budowa reguł sparse-checkout: dozwolone wszystko oprócz zdefiniowanych wykluczeń
             patterns = ["/*"]
             for ex in exclusions:
                 patterns.extend([f"!**/{ex}/**", f"!{ex}/**", f"!**/{ex}"])
+                
             subprocess.run(
                 ["git", "sparse-checkout", "set"] + patterns,
                 cwd=repo_path,
@@ -182,6 +220,8 @@ def apply_repo_exclusions_if_needed(repo_path: str, url_or_name: str):
                 timeout=15,
                 creationflags=CREATE_NO_WINDOW
             )
+            
+            # Wymuszenie aktualizacji indeksu roboczego
             subprocess.run(
                 ["git", "checkout"],
                 cwd=repo_path,
@@ -194,7 +234,7 @@ def apply_repo_exclusions_if_needed(repo_path: str, url_or_name: str):
         except Exception as e:
             logger.warning(f"Błąd konfiguracji sparse-checkout dla {repo_path}: {e}")
 
-    # 2. Bezpieczne usunięcie wykluczonych katalogów z dysku (jeśli już tam były)
+    # Krok 2: Fizyczne oczyszczenie drzewa katalogów (sanityzacja systemu plików)
     for ex in exclusions:
         for root, dirs, files in os.walk(repo_path, topdown=False):
             if ex in dirs:
@@ -205,7 +245,19 @@ def apply_repo_exclusions_if_needed(repo_path: str, url_or_name: str):
                     logger.warning(f"Nie udało się usunąć wykluczonego folderu {target_dir}: {e}")
 
 def clone_repository_with_exclusions(url: str, repo_dest: str, exclusions: list[str] = None) -> bool:
-    """Klonuje repozytorium przez git, z obsługą sparse-checkout dla wykluczonych folderów."""
+    """
+    Wykonuje bezpieczne klonowanie repozytorium z filtrowaniem obiektów Git.
+    
+    Architektura operacji:
+    Tradycyjne 'git clone' pobiera wszystkie obiekty i od razu zapisuje je na dysku,
+    co wyzwala natychmiastową blokadę antywirusową.
+    Rozwiązanie analityczne:
+    1. 'git clone --filter=blob:none --no-checkout': pobiera wyłącznie strukturę commitów i drzew,
+       bez ściągania ciał plików (blobów) z serwera.
+    2. 'git sparse-checkout set': aplikuje reguły negatywne, zanim jakikolwiek plik zostanie zapisany.
+    3. 'git checkout': pobiera z sieci i tworzy na dysku TYLKO dozwolone pliki, całkowicie omijając
+       pobieranie złośliwego oprogramowania przez łącze sieciowe.
+    """
     git_env = os.environ.copy()
     git_env["GIT_TERMINAL_PROMPT"] = "0"
     if not exclusions:
@@ -215,9 +267,8 @@ def clone_repository_with_exclusions(url: str, repo_dest: str, exclusions: list[
         except Exception:
             return False
 
-    # Klonowanie ze sparse-checkout, aby złośliwe pliki w ogóle nie trafiły na dysk
     try:
-        # Najpierw próba z --filter=blob:none (nie ściąga złośliwych obiektów z sieci)
+        # Próba 1: Klonowanie zoptymalizowane z filtrowaniem blobów (Blobless Clone)
         res = subprocess.run(
             ["git", "clone", "--filter=blob:none", "--no-checkout", url, repo_dest],
             capture_output=True,
@@ -281,6 +332,20 @@ def clone_repository_with_exclusions(url: str, repo_dest: str, exclusions: list[
         return False
 
 def download_and_extract_github_zip(owner, repo, repo_path, branch="main"):
+    """
+    Mechanizm awaryjny (Fallback Strategy): Bezpośrednie pobranie archiwum repozytorium przez HTTP/ZIP.
+    
+    Uzasadnienie biznesowe i operacyjne:
+    W środowiskach korporacyjnych lub na ograniczonych maszynach użytkownik może nie mieć
+    zainstalowanego klienta 'git' lub porty Git/SSH (9418/22) mogą być zablokowane na zaporze ogniowej.
+    Ta funkcja pobiera repozytorium przez standardowy port HTTPS (443) bezpośrednio z API GitHub.
+    
+    Zabezpieczenia aplikacyjne:
+    1. Zip-Slip Attack Prevention: Rygorystyczna walidacja ścieżek kanonicznych (os.path.realpath),
+       uniemożliwiająca zapis plików poza docelowy katalog repozytorium przez zmanipulowane archiwa ('../').
+    2. Filtr strumieniowy wykluczeń: Pomijanie wykluczonych katalogów (np. 'pentest-tools')
+       bezpośrednio w pamięci RAM przed zapisem pliku na fizycznym dysku stacji roboczej.
+    """
     zip_url = f"https://github.com/{owner}/{repo}/archive/refs/heads/{branch}.zip"
     req = urllib.request.Request(zip_url, headers={"User-Agent": "AgentsSkillsManager"})
     
@@ -289,6 +354,7 @@ def download_and_extract_github_zip(owner, repo, repo_path, branch="main"):
         with urllib.request.urlopen(req, timeout=60) as resp:
             zip_bytes = resp.read()
     except Exception:
+        # Fallback dla repozytoriów z domyślną gałęzią 'master' lub HEAD
         zip_url = f"https://github.com/{owner}/{repo}/archive/HEAD.zip"
         req = urllib.request.Request(zip_url, headers={"User-Agent": "AgentsSkillsManager"})
         with urllib.request.urlopen(req, timeout=60) as resp:

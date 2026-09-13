@@ -1,3 +1,22 @@
+# ==============================================================================
+# DEKLARATYWNE PROFILE NARZĘDZIOWE AGENTÓW (REQ-PROF-01 - STACK AS CODE)
+#
+# Analiza Architektoniczna (Tooling Orchestration & Team Standardization):
+# 1. Koncepcja "Stack as Code":
+#    Profil stanowi deklaratywną specyfikację zestawu skilli wymaganych dla danej
+#    roli inżynierskiej (Fullstack, AI Architect, Cloud DevOps). Zapewnia to
+#    powtarzalność środowiska wytwórczego i eliminuje problem "u mnie działa".
+# 2. Architektura Utrwalania (Persistence Strategy):
+#    - Ścieżka dynamiczna: '%APPDATA%/AgentsSkillsManager/profiles.json'.
+#    - Fallback: Zasób spakowany wewnątrz pliku wykonywalnego PyInstaller (get_resource_path).
+#    - Ochrona integralności: Profile bazowe posiadają flagę 'is_builtin=True',
+#      co uniemożliwia ich usunięcie przez API użytkownika.
+# 3. Odporna Orkiestracja Instalacji (install_profile_skills):
+#    - Indeksacja katalogu skilli do mapy asocjacyjnej O(1) zapobiega degradacji wydajności.
+#    - Odporność na brakujące zależności: Jeśli skill został usunięty z repozytoriów,
+#      instalator odnotowuje wpis w 'failed' i kontynuuje instalację pozostałych elementów.
+# ==============================================================================
+
 import os
 import json
 import logging

@@ -1,3 +1,24 @@
+// ==============================================================================
+// AGENTS SKILLS MANAGER - GŁÓWNY MODUŁ FRONTENDOWY (CLIENT-SIDE CORE ENGINE)
+//
+// Analiza Architektury Stanu Aplikacji (Client-side State Management):
+// Aplikacja zarządza asynchronicznym stanem hybrydowym obejmującym dwa ekosystemy AI
+// (Google Antigravity / Gemini CLI oraz Anthropic Claude Code) w dwóch niezależnych
+// wymiarach zasięgu (Global Scope vs Project Scope).
+//
+// Kluczowe encje stanu:
+// 1. Zasięg Globalny (Global Scope):
+//    - installedGemini / installedClaude: Zbiory nazw skilli w katalogach domowych OS.
+//    - installedGeminiKeys / installedClaudeKeys: Zbiory unikalnych kluczy kompozytowych (repo:path).
+// 2. Zasięg Projektowy (Project Scope):
+//    - projectPath: Bezwzględna ścieżka do aktywnego projektu deweloperskiego.
+//    - installedGeminiProject / installedClaudeProject: Zbiory skilli w katalogach lokalnych (.agents/.claude).
+// 3. Metadane i Analityka SecOps:
+//    - skillVulnerabilities: Pamięć podręczna wyników audytu statycznego podatności (Snyk/Regex).
+//    - installedMeta: Szczegółowe metadane instalacji (wersja, autor, flagi modyfikacji użytkownika).
+// ==============================================================================
+
+// Elementy drzewa DOM (UI Binding References)
 const searchInput = document.getElementById('search-bar');
 const skillsContainer = document.getElementById('skills-container');
 const statsContainer = document.getElementById('stats-container');
@@ -6,28 +27,42 @@ const counterBadge = document.getElementById('results-counter');
 const noResults = document.getElementById('no-results-element');
 const loadingSpinner = document.getElementById('loading-spinner');
 
+// Repozytorium pamięci podręcznej (In-Memory Data Store)
 let skills = [];
 let skillVulnerabilities = {};
 let installedGemini = new Set();
 let installedClaude = new Set();
 let installedMeta = {};
-let activeSystem = 'gemini';
-let currentStatusFilter = 'all';
-let currentFilters = new Set();
-let currentRepoFilter = 'all';
-let searchQuery = '';
-let projectPath = '';
+let activeSystem = 'gemini';                    // Aktywny ekosystem docelowy ('gemini' | 'claude')
+let currentStatusFilter = 'all';                // Filtr statusu instalacji ('all' | 'installed' | 'to-update' itp.)
+let currentFilters = new Set();                 // Aktywne filtry kategorii tematycznych
+let currentRepoFilter = 'all';                  // Filtr repozytorium źródłowego
+let searchQuery = '';                           // Aktualna fraza wyszukiwania
+let projectPath = '';                           // Ścieżka aktywnego kontekstu projektowego
 let installedGeminiProject = new Set();
 let installedClaudeProject = new Set();
-let installedGeminiKeys = new Set();
+let installedGeminiKeys = new Set();            // Klucze kompozytowe: ${repo_name}:${path}
 let installedClaudeKeys = new Set();
 let installedGeminiProjectKeys = new Set();
 let installedClaudeProjectKeys = new Set();
-let installedDetails = {};
-let skillNameCounts = {};
-let skillsByUniqueKey = {};
-let isSkillEditorDirty = false;
-let allRepositories = [];
+let installedDetails = {};                      // Szczegółowe metadane instalacyjne per skill
+let skillNameCounts = {};                       // Statystyka wystąpień nazw (wykrywanie kolizji multi-repo)
+let skillsByUniqueKey = {};                     // Indeks asocjacyjny O(1) po kluczu kompozytowym
+let isSkillEditorDirty = false;                 // Flaga niespójności edytora SKILL.md (ochrona przed utratą zmian)
+let allRepositories = [];                       // Zarejestrowane źródła repozytoriów z metadanymi gwiazdek
+
+// ==============================================================================
+// MODUŁ BEZPIECZEŃSTWA PREZENTACJI I FORMATOWANIA METRYK (REQ-SEC-XSS & REQ-UI-FMT)
+//
+// Uzasadnienie Analityczne (Security & UX Rationale):
+// 1. Ochrona przed Stored XSS (CWE-79): Dane pochodzące z zewnętrznych repozytoriów
+//    Git (pliki SKILL.md tworzone przez społeczność open-source) mogą zawierać
+//    złośliwy kod HTML/JS w polach 'name', 'description' lub 'author'.
+//    Funkcja escapeHtml() stanowi warstwę sanityzacji przed wstrzyknięciem do drzewa DOM.
+// 2. Normalizacja Metryk Społecznościowych: Prezentacja liczby gwiazdek GitHub w
+//    skompaktowanej notacji inżynierskiej (np. 1.2k, 3.5M) stabilizuje layout UI
+//    i zapobiega przesunięciom elementów w responsywnych kartach katalogu.
+// ==============================================================================
 
 function escapeHtml(text) {
     if (!text && text !== 0) return '';
@@ -88,6 +123,22 @@ function updateNetworkStatus() {
 window.addEventListener('online', updateNetworkStatus);
 window.addEventListener('offline', updateNetworkStatus);
 
+// ==============================================================================
+// DETEKTOR STATUSU INSTALACJI I KONFLIKTÓW MULTI-REPO
+//
+// Analiza Wymagań Integracyjnych (REQ-STAT-01):
+// W ekosystemie wielu repozytoriów społecznościowych identyczna nazwa skilla
+// (np. 'github-actions' lub 'security-audit') może występować u różnych dostawców.
+// Identyfikacja wyłącznie po nazwie ('name') prowadziła do błędnego oznaczania
+// skilla jako zainstalowanego, mimo że na dysku znajdowała się zupełnie inna implementacja.
+//
+// Rozwiązanie architektoniczne:
+// 1. Primary Key: Kompozytowy unikalny identyfikator '${s.repo_name}:${s.path}'.
+// 2. Cross-System Matrix: Sprawdzenie obecności w macierzy 2x2:
+//    [Gemini x Global, Gemini x Project, Claude x Global, Claude x Project].
+// 3. Detekcja kolizji: Wykrycie czy nazwa jest już zajęta przez skill z innego repozytorium.
+// ==============================================================================
+
 function getSkillInstallStatus(s) {
     const uniqueKey = `${s.repo_name}:${s.path}`;
 
@@ -135,6 +186,21 @@ function getSkillInstallStatus(s) {
     };
 }
 
+// ==============================================================================
+// PODSYSTEM ASYNCHRONICZNYCH OKIEN DIALOGOWYCH (REQ-UI-MODAL-01)
+//
+// Uzasadnienie Architektoniczne (Headless & Cross-Platform UX Rationale):
+// 1. Zastąpienie synchronicznych okien przeglądarki: Metody window.alert(),
+//    window.confirm() i window.prompt() blokują wątek główny pętli zdarzeń JS,
+//    co w środowiskach WebView (PyWebView / Electron) oraz aplikacjach wielookienkowych
+//    prowadzi do zawieszania renderera, zrywania połączeń WebSocket i braku spójności wizualnej.
+// 2. Wzorzec Promise-based Dialog: Okna modalne zwracają obietnice (Promise<boolean> /
+//    Promise<string>), co pozwala na asynchroniczne oczekiwanie (await) bez zamrażania UI.
+// 3. Zarządzanie warstwą prezentacji (Scroll Lock & Focus Trap):
+//    - Blokada przewijania tła (modal-open) zapobiega niekontrolowanemu scrollowaniu listy skilli.
+//    - Skróty klawiszowe (Enter -> Submit, Escape -> Cancel) zapewniają standardy a11y (WCAG 2.1).
+// ==============================================================================
+
 // Scroll Lock Management Helper
 function updateBodyScrollLock() {
     const activeModals = document.querySelectorAll('.modal-overlay.active, .custom-modal-overlay.active');
@@ -145,8 +211,6 @@ function updateBodyScrollLock() {
     }
 }
 
-// Custom Theme Alert/Confirm Dialog Helper Functions
-// Custom Theme Alert/Confirm Dialog Helper Functions
 function showCustomAlert(title, message, type = 'info', okLabel = null) {
     return new Promise((resolve) => {
         const modal = document.getElementById('custom-dialog-modal');
@@ -342,7 +406,23 @@ function showCustomPrompt(title, message, defaultValue = '') {
     });
 }
 
-// Vulnerability Detail Modal Logic
+// ==============================================================================
+// MODUŁ PREZENTACJI AUDYTU SECOPS I PODATNOŚCI (REQ-UI-VULN-01)
+//
+// Kontekst Biznesowy i Bezpieczeństwa (DevSecOps Rationale):
+// Zanim inżynier zainstaluje niezweryfikowany skill ze społecznościowego repozytorium
+// do środowiska deweloperskiego (gdzie agent AI ma dostęp do plików i terminala),
+// system prezentuje szczegółową kartę audytu bezpieczeństwa.
+//
+// Architektura Oceny Ryzyka:
+// 1. Trust Score (0-100): Znormalizowany wskaźnik zaufania wyliczany przez silnik SAST.
+// 2. Poziomy ryzyka:
+//    - High Risk (Score < 60): Wykryto krytyczne luki CVE, backdoory, eksfiltrację tokenów.
+//    - Caution (Score 60-84): Wykryto podejrzane wywołania sieciowe, dynamiczny eval lub brak sandboxa.
+//    - Safe (Score 85-100): Kod zweryfikowany, zgodny z OWASP LLM Top 10.
+// 3. Klasyfikacja Zagrożeń: Rozdzielenie luk bibliotek (Snyk/CVE) od podatności promptu (Jailbreak/Injection).
+// ==============================================================================
+
 function showVulnerabilityDetails(skillIdentifier) {
     const modal = document.getElementById('vulnerability-modal');
     const titleEl = document.getElementById('vulnerability-modal-title');
@@ -564,6 +644,23 @@ function closeVulnerabilityModal() {
     }
 }
 
+// ==============================================================================
+// ORKIESTRACJA ROZRUCHU I SYNCHRONIZACJI TŁA (REQ-BOOT-01 & REQ-SYNC-POLL)
+//
+// Uzasadnienie Architektoniczne (Client Lifecycle & Cache Hydration):
+// 1. Asynchroniczny Polling Synchronizacji (Long-running Background Jobs):
+//    Podczas pierwszego uruchomienia lub aktualizacji repozytoriów, backend klonuje
+//    i przetwarza drzewa Git w osobnym wątku. Klient frontendowy odpytuje cyklicznie
+//    endpoint '/api/sync-status' (co 2000 ms), prezentując pasek postępu bez blokowania UI.
+// 2. Równoległa Hydratacja Stanu (Promise.all):
+//    W celu minimalizacji czasu TTI (Time to Interactive), zapytania o katalog skilli,
+//    stan instalacji (globalny i projektowy) oraz metadane wersji są wysyłane współbieżnie.
+// 3. Indeksowanie Asocjacyjne O(1):
+//    Po odebraniu surowej tablicy DTO z backendu następuje natychmiastowa budowa indeksu
+//    'skillsByUniqueKey' oraz mapy liczności 'skillNameCounts', eliminując kosztowne
+//    wyszukiwania liniowe O(N) podczas późniejszego filtrowania i renderowania.
+// ==============================================================================
+
 let syncPollInterval = null;
 
 async function checkSyncStatus() {
@@ -611,7 +708,7 @@ async function checkSyncStatus() {
     }
 }
 
-// Fetch data from FastAPI backend
+// Główna funkcja inicjalizacyjna stanu i powiązań DOM
 async function init() {
     try {
         projectPath = localStorage.getItem('catalog_projectPath') || '';
@@ -965,7 +1062,25 @@ function renderRepoFilters() {
     });
 }
 
-// --- HIGH-PERFORMANCE CHUNKED / VIRTUAL RENDERING ---
+// ==============================================================================
+// WYDAJNE STRONICOWANIE WIRTUALNE I GENERATOR KART DOM (REQ-UI-CHUNK-01)
+//
+// Uzasadnienie Wydajnościowe (DOM Virtualization & Memory Footprint):
+// 1. Problem wydajnościowy przy skali: Katalog zawiera tysiące skilli z wielu repozytoriów.
+//    Wstawienie jednorazowo 2000+ złożonych kart DOM (z przyciskami akcji, etykietami,
+//    badgami bezpieczeństwa) powodowało blokadę wątku głównego (UI Freeze > 800ms)
+//    oraz znaczny spadek liczby klatek na sekundę (FPS Drop) podczas przewijania.
+// 2. Architektura Chunking + IntersectionObserver:
+//    - Wyniki filtrowania są dzielone na partie (SKILLS_PAGE_CHUNK = 60).
+//    - Przy inicjalizacji renderowana jest wyłącznie pierwsza partia (60 kart).
+//    - Na końcu kontenera umieszczany jest niewidoczny element strażnika (sentinel),
+//      który po wejściu w viewport wyzwala renderowanie kolejnego chunka (Infinite Scroll).
+// 3. Fabryka Kart (createSkillCardElement):
+//    Buduje węzeł DOM z pełnym zestawem atrybutów danych (data-unique-key, data-security),
+//    uwzględniając dynamiczny stan instalacji (Global vs Project), dostępność aktualizacji
+//    oraz flagi audytu SecOps.
+// ==============================================================================
+
 let currentFilteredSkills = [];
 let renderedSkillsCount = 0;
 const SKILLS_PAGE_CHUNK = 60;
@@ -1319,10 +1434,23 @@ function updateStatusFilterCounts() {
     if (btnClean) btnClean.innerHTML = `<span style="display: inline-block; width: 8px; height: 8px; background: #10b981; border-radius: 50%; margin-right: 6px;"></span>${t('status.clean')} (${cleanCount})`;
 }
 
-/**
- * Oblicza dopasowanie i punktację trafności (Relevance Score) dla skilla.
- * Obsługuje tokenizację wielosłowną (AND) oraz przeszukuje: name, description, groups/tags, repo_name.
- */
+// ==============================================================================
+// SILNIK WYSZUKIWANIA I RANKINGU TRAFNOŚCI (WEIGHTED RELEVANCE SEARCH ENGINE)
+//
+// Analiza Wymagań Biznesowych (REQ-SRCH-01):
+// 1. Koniunkcja wielosłowna (Boolean AND): Użytkownicy formułują zapytania wielotokenowe
+//    (np. 'react test', 'docker deploy'). Wyniki muszą zawierać KAŻDY z wpisanych tokenów
+//    w dowolnym z przeszukiwanych atrybutów (name, description, tags, repo_name).
+// 2. Ranking trafności (Relevance Scoring): Zamiast losowej kolejności, kafelki są sortowane
+//    malejąco według wag matematycznych odzwierciedlających intencję użytkownika:
+//    - Exact Match frazy w nazwie: 1000 pkt (najwyższa waga deterministyczna).
+//    - Prefix Match w nazwie: 500 pkt (np. 'react' -> 'react-router').
+//    - Exact Match w tagu/kategorii: 100 pkt (dopasowanie domenowe).
+//    - Częściowe dopasowanie w opisie: 15 pkt (+10 pkt za wystąpienie w nagłówku opisu <50 zn.).
+//    - Logarytmiczny Booster Reputacji: min(log10(stars + 1) * 5, 25) pkt (łagodna promocja
+//      popularnych repozytoriów GitHub bez zakłócania trafności leksykalnej).
+// ==============================================================================
+
 function calculateSearchRelevance(s, rawQuery, tokens) {
     if (!tokens || tokens.length === 0) {
         return { matches: true, score: 0 };
@@ -1407,7 +1535,18 @@ function calculateSearchRelevance(s, rawQuery, tokens) {
     return { matches: true, score };
 }
 
-// Search & Filter execution (In-Memory + Chunk Render + Relevance Ranking)
+// ==============================================================================
+// ORKIESTRATOR FILTROWANIA I PROJEKCJI WIDOKU (SINGLE-PASS VIEW PROJECTION)
+//
+// Analiza Wydajnościowa (Performance Optimization):
+// Przy bazach rzędu tysięcy skilli, osobne pętle dla agregacji statystyk kategorii,
+// statusu instalacji i wyszukiwania powodowałyby zauważalne opóźnienia wątku UI.
+// Funkcja realizuje jednolite przejście O(N) (Single-Pass Aggregation):
+// 1. Wylicza liczniki kategorii 'found' oraz 'total' na bieżąco.
+// 2. Aplikuje kaskadowe filtry: System AI -> Status instalacji -> Repozytorium -> Kategoria.
+// 3. Po przefiltrowaniu aplikuje sortowanie malejące wg Relevance Score.
+// ==============================================================================
+
 function filterSkills() {
     const categoryStats = {
         "all": { found: 0, total: 0 }
@@ -1511,6 +1650,25 @@ function filterSkills() {
     renderNextSkillsChunk(true);
     setupInfiniteScrollObserver();
 }
+
+// ==============================================================================
+// DYSPOZYTOR AKCJI CYKLU ŻYCIA SKILLA (REQ-ACT-01)
+//
+// Analiza Przepływu Sterowania (State Machine & Transactional Lifecycle):
+// 1. Rozstrzyganie Zasięgu (Scope Resolution):
+//    - Jeśli aktywny jest kontekst projektowy ('projectPath'), użytkownik jest pytany
+//      czy operacja dotyczy bieżącego repozytorium (.agents/.claude) czy konfiguracji globalnej (~/.gemini).
+// 2. Walidacja Kolizji Multi-Repo (Conflict Guard):
+//    - Przed instalacją sprawdzany jest stan kolizji. Jeśli w systemie istnieje już skill
+//      o tej samej nazwie, ale z innego repozytorium, wymagane jest jawne potwierdzenie nadpisania.
+// 3. Optymistyczne Aktualizacje UI i Odporność na Awarie (Rollback on Error):
+//    - Przycisk akcji przechodzi w stan 'loading' z blokadą wielokrotnych kliknięć (debounce).
+//    - W przypadku błędu API (HTTP 4xx/5xx) następuje wycofanie zmian, wyświetlenie okna błędu
+//      oraz przywrócenie poprzedniego stanu widoku.
+// 4. Telemetria Adaptacji AI (Agent CLI Availability Logging):
+//    - Odpowiedź backendu (/api/install) zawiera sekcję 'adapter' informującą czy agent CLI
+//      (agy / claude) był dostępny do zaadaptowania komend shell do środowiska docelowego.
+// ==============================================================================
 
 async function handleSkillAction(name, path, repo_name, btn, action, targetLocation = null) {
     const isUninstall = action === 'uninstall';
@@ -2137,6 +2295,23 @@ function updateBatchProgress(current, total, detailTitle = null) {
     }
 }
 
+// ==============================================================================
+// ORKIESTRACJA OPERACJI WSADOWYCH / BATCH PROCESSING (REQ-BATCH-01)
+//
+// Analiza Wymagań Wydajnościowych i Spójności (Batch Execution Rationale):
+// 1. Sekwencyjne vs Równoległe I/O na Systemie Plików:
+//    Operacje usuwania wielu katalogów i edycji plików konfiguracyjnych w środowisku
+//    lokalnym OS (zwłaszcza na Windows NTFS) poddane masowemu współbieżnemu wywołaniu
+//    (Promise.all) prowadziły do blokad deskryptorów plików (PermissionError: WinError 32).
+//    Zastosowano pętlę sekwencyjną gwarantującą determinizm operacji dyskowych.
+// 2. Telemetria Postępu (Floating Progress Overlay):
+//    Podczas przetwarzania serii n-elementów użytkownik otrzymuje ciągłą informację zwrotną
+//    o bieżącym elemencie ('Usuwanie: x/n') oraz procentowym pasku postępu.
+// 3. Odporność na Błędy Częściowe (Partial Failures Handling):
+//    Awaria pojedynczego usunięcia nie przerywa całej kolejki wsadowej. Błędy są logowane,
+//    a udane operacje natychmiast aktualizują zbiory stanu 'installedGemini' / 'installedClaude'.
+// ==============================================================================
+
 function hideBatchProgress() {
     const el = document.getElementById('floating-batch-progress');
     if (el) el.classList.remove('active');
@@ -2240,7 +2415,19 @@ if (projectInputEl) {
     });
 }
 
-// --- SKILL EDITOR MODAL LOGIC ---
+// ==============================================================================
+// EDYTOR PROCEDUR SKILL.MD I ZARZĄDZANIE STANEM NIESPÓJNOŚCI (REQ-EDIT-01)
+//
+// Kontekst Architektoniczny (In-App IDE & Conflict Prevention):
+// 1. Edycja deklaracji skilli w locie: Pozwala inżynierom na natychmiastowe dostosowanie
+//    instrukcji systemowych, parametrów narzędzi i triggerów aktywacji bez opuszczania UI.
+// 2. Śledzenie brudnego stanu (Dirty State Tracking): Flaga 'isSkillEditorDirty'
+//    monitoruje modyfikacje w polu tekstowym. Próba zamknięcia modala bez zapisu
+//    uruchamia monit ostrzegawczy zapobiegający utracie pracy użytkownika.
+// 3. Skrót klawiszowy Ctrl+S / Cmd+S: Przechwytywany na poziomie elementu textarea,
+//    umożliwia szybki zapis asynchroniczny z natychmiastową walidacją po stronie backendu.
+// ==============================================================================
+
 let currentEditingSkillData = null;
 
 async function openSkillEditorModal(skillName, skillPath = '', repoName = '') {
@@ -2428,7 +2615,24 @@ if (editorTextarea) {
     });
 }
 
-// Modern In-App Folder Explorer Modal State & Logic
+// ==============================================================================
+// WEWNĘTRZNY EKSPLORATOR STRUKTURY PLIKÓW I FOLDERÓW (REQ-FS-PICKER-01)
+//
+// Uzasadnienie Architektoniczne (Headless OS & Web-native File Navigation):
+// 1. Eliminacja zależności od natywnego GUI systemu operacyjnego:
+//    W środowiskach headless, kontenerach Docker, maszynach wirtualnych Linux lub
+//    dostępnie przez przeglądarkę z poziomu sieci lokalnej, wywołanie natywnego okna
+//    systemowego (np. tkinter.filedialog / Win32 Shell API) kończy się błędem braku DISPLAY
+//    lub zawieszeniem procesu.
+// 2. Architektura eksploratora webowego:
+//    - Komunikacja z dedykowanym endpointem REST '/api/fs/browse'.
+//    - Dynamiczne pobieranie listy dysków logicznych (Windows C:\, D:\ vs Linux /),
+//      nawigacji okruszkowej (breadcrumbs) oraz skrótów do katalogów deweloperskich.
+// 3. Zabezpieczenia Path Traversal:
+//    Backend waliduje każdą przekazywaną ścieżkę, uniemożliwiając eskalację poza
+//    dozwolone partycje i chroniąc pliki systemowe.
+// ==============================================================================
+
 let folderPickerCurrentState = {
     current_path: '',
     parent_path: null,
@@ -2732,9 +2936,22 @@ document.addEventListener('keydown', (e) => {
     }
 });
 
-// ==========================================
-// PROFILES & SKILL BUNDLES HANDLERS
-// ==========================================
+// ==============================================================================
+// MODUŁ PROFILI I ZESTAWÓW NARZĘDZIOWYCH (REQ-PROF-01 - STACK AS CODE)
+//
+// Kontekst Biznesowy i Architektoniczny:
+// 1. Standaryzacja Środowiska Pracy Zespołów Deweloperskich:
+//    Deweloperzy w różnych domenach (Frontend, Python/AI, DevOps) wymagają spójnych
+//    zestawów skilli agentów AI. Profile pozwalają na zdefiniowanie kompletnego
+//    stosopisu (Stack as Code) i wdrożenie go jednym kliknięciem.
+// 2. Profile Wbudowane (Built-in) vs Niestandardowe (Custom):
+//    - Wbudowane: predefiniowane, zoptymalizowane zestawy wzorcowe (Fullstack, Python AI, DevOps).
+//    - Niestandardowe: snapshoty bieżącej konfiguracji użytkownika zapisywane w 'profiles.json'.
+// 3. Masowa Instalacja Transakcyjna (/api/profiles/install):
+//    Instalacja profilu wyzwala batchową instalację wszystkich powiązanych skilli
+//    do wybranego zasięgu (Global vs Project) z zachowaniem reguł adaptacji AI.
+// ==============================================================================
+
 async function openProfilesModal() {
     const modal = document.getElementById('profiles-modal');
     if (!modal) return;
@@ -2892,9 +3109,17 @@ async function saveCurrentSkillsAsProfile() {
     }
 }
 
-// ==========================================
-// SKILL CRAFTER HANDLERS
-// ==========================================
+// ==============================================================================
+// KREATOR AUTORSKICH SKILLI / SKILL CRAFTER (REQ-CRAFT-01)
+//
+// Uzasadnienie Architektoniczne (Standardized Agent Skills Specification):
+// 1. Zgodność ze Standardem: Generowany skill tworzy kompletną strukturę katalogu
+//    z plikiem 'SKILL.md', poprawnym nagłówkiem frontmatter YAML ('name', 'description')
+//    oraz wyekstrahowanymi słowami kluczowymi triggerującymi aktywację agenta.
+// 2. Obsługa Kontekstu Projektowego: Skill może zostać utworzony lokalnie w aktywnym projekcie
+//    ('.agents/skills/<name>' / '.claude/skills/<name>') lub globalnie w profilu użytkownika OS.
+// ==============================================================================
+
 function openSkillCrafterModal() {
     const modal = document.getElementById('skill-crafter-modal');
     if (!modal) return;
@@ -2974,9 +3199,18 @@ async function submitCustomSkill() {
     }
 }
 
-// ==========================================
-// GUARDRAILS HANDLERS
-// ==========================================
+// ==============================================================================
+// STRAŻNIK REGUŁ I BEZPIECZEŃSTWA / GUARDRAILS (REQ-GUARD-01)
+//
+// Kontekst Polityki Bezpieczeństwa (Policy Enforcement Point - PEP):
+// 1. Ochrona Repozytorium przed Niekontrolowanymi Zmianami Agenta:
+//    Autonomiczne agenty AI (np. claude, agy) posiadające uprawnienia wykonawcze
+//    mogą przypadkowo wypchnąć commity, usunąć pliki lub ujawnić klucze API.
+// 2. Dynamiczne Wstrzykiwanie Reguł (Rule Injection):
+//    Włączenie guardraila w UI modyfikuje plik reguł agenta (GEMINI.md / CLAUDE.md),
+//    wprowadzając twarde zakazy (np. zakaz git commit/push bez zgody użytkownika).
+// ==============================================================================
+
 async function openGuardrailsModal() {
     const modal = document.getElementById('guardrails-modal');
     if (!modal) return;

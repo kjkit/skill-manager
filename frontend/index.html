@@ -1,3 +1,24 @@
+<!--
+==============================================================================
+AGENTS SKILLS MANAGER - GŁÓWNY WIDOK PREZENTACJI (SPA HTML5)
+
+Analiza Architektury Interfejsu Użytkownika (UI Layer Decomposition):
+1. Pasek Nawigacyjny i Panel Sterowania (Control Plane Header):
+   - Wskaźnik stanu sieci (Online/Offline API).
+   - Przełącznik internacjonalizacji (i18n: PL / EN) sterowany deklaratywnie atrybutami data-i18n.
+   - Przełącznik środowiska docelowego AI (Google Antigravity vs Claude Code).
+   - Skróty do modułów biznesowych: Profile, Skill Crafter, Strażnik Reguł (Guardrails), Repozytoria.
+2. Pasek Kontekstu Projektowego (Context Bar):
+   - Wizualizacja i przełączanie zasięgu: Globalny (~/.gemini / ~/.claude) vs Projektowy (katalog .agents/.claude).
+3. Matryca Wyszukiwania i Wielowymiarowej Taksonomii:
+   - Wyszukiwarka pełnotekstowa z ważeniem relewancji.
+   - Paski zakładek: Status instalacji, Repozytoria źródłowe, Kategorie funkcjonalne.
+4. Wirtualizowany Kontener Katalogu (Skills Grid):
+   - Dynamiczny kontener kart wspierający Infinite Scroll i leniwe doładowywanie (chunking).
+5. Izolowana Warstwa Okien Modalnych (Modals Layer):
+   - Umieszczona na dole drzewa DOM dla uniknięcia kolizji kontekstów stosu CSS (z-index / stacking context).
+==============================================================================
+-->
 <!DOCTYPE html>
 <html lang="pl">
 <head>
@@ -12,6 +33,7 @@
 </head>
 <body>
 
+    <!-- Panel Sterowania i Główny Nagłówek Aplikacji -->
     <header class="app-header">
         <div class="top-nav-bar">
             <div class="brand-area">

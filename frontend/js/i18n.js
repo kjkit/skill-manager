@@ -1,4 +1,19 @@
-// i18n Internationalization Module for Antigravity Skill Manager
+// ==============================================================================
+// MODUŁ INTERNACJONALIZACJI I LOKALIZACJI (I18N ARCHITECTURE & DOM DATA BINDING)
+//
+// Analiza Wymagań Funkcjonalnych (REQ-I18N-01):
+// 1. Dwuetapowa detekcja języka (Language Resolution Cascade):
+//    a) Wybór jawny użytkownika zapisany w pamięci trwałej przeglądarki (localStorage 'preferred_lang').
+//    b) Heurystyczna detekcja ustawień systemowych (navigator.language): język polski ('pl*') -> PL,
+//       wszystkie pozostałe lokalizacje domyślnie mapowane na wersję międzynarodową -> EN.
+// 2. Deklaratywne wiązanie danych (Declarative DOM Binding):
+//    W celu zachowania separacji logiki od prezentacji, szablony HTML wykorzystują atrybuty danych:
+//    - 'data-i18n': dynamiczna podmiana zawartości tekstowej (textContent).
+//    - 'data-i18n-placeholder': lokalizacja pól wejściowych formularzy (placeholder).
+//    - 'data-i18n-title': lokalizacja dymków pomocniczych (title / tooltip).
+// 3. Strategia odporności na braki (Fail-safe Fallback Strategy):
+//    Brakujące klucze w słowniku docelowym (np. EN) są kaskadowo uzupełniane z bazowego słownika (PL).
+// ==============================================================================
 
 const CATEGORY_TRANSLATIONS = {
     "Programowanie": { pl: "Programowanie", en: "Programming & Code" },

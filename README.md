@@ -1,4 +1,4 @@
-# 🚀 Antigravity & Claude AI Skills Manager
+# 🚀 AgentsSkillsManager
 
 > **Zaawansowany Menedżer Umiejętności (Supermanager & SecOps)** dla asystentów agentowych AI — **Google Antigravity CLI (`agy`)** oraz **Claude AI (`Claude Code` / `Claude Desktop`)**.
 > 
@@ -7,7 +7,10 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-purple.svg)](LICENSE)
 [![Python 3.10+](https://img.shields.io/badge/python-3.10+-blue.svg)](https://www.python.org/downloads/)
 [![FastAPI](https://img.shields.io/badge/FastAPI-0.115+-009688.svg)](https://fastapi.tiangolo.com)
+[![Spec-Driven Development](https://img.shields.io/badge/Spec--Driven%20Development-LIVE__SPECS.md-orange.svg)](docs/LIVE_SPECS.md)
 [![i18n: PL & EN](https://img.shields.io/badge/i18n-PL%20%7C%20EN-green.svg)](#-pełna-dwujęzyczność-i18n--internationalization)
+
+> 📖 **Spec-Driven Development (SDD)**: Projekt rozwijany jest w oparciu o żywą specyfikację będącą pojedynczym źródłem prawdy (SSOT). Pełną architekturę techniczną, kontrakty API oraz wymagania znajdziesz w dokumencie [docs/LIVE_SPECS.md](docs/LIVE_SPECS.md).
 
 Aplikacja pozwala na błyskawiczne przeglądanie, wyszukiwanie (scoring wielosłowny AND), instalację jednym kliknięciem, audyt bezpieczeństwa (Snyk & Trust Score), zarządzanie regułami agentów (Guardrails), instalację zestawów narzędzi (Skill Bundles) oraz bezpieczną aktualizację z zachowaniem autorskich zmian użytkownika (3-Way Merge).
 
@@ -132,10 +135,56 @@ SKILLE/
 ├── requirements.txt              # Standardowa lista zależności pip
 ├── desktop.py                    # Wrapper desktopowy z oknem pywebview
 ├── build.bat                     # 1-click skrót budowania wersji .EXE
-├── run.bat                       # 1-click skrót startu serwera webowego
-├── run_desktop.bat               # 1-click skrót startu aplikacji desktopowej
+├── run.bat                       # 1-click skrót startu serwera webowego (Windows)
+├── run_desktop.bat               # 1-click skrót startu aplikacji desktopowej (Windows)
+├── run_server.sh                 # 1-click start serwera produkcyjnego na Linux
 ├── LICENSE                       # Licencja MIT
 └── README.md                     # Dokumentacja projektu
+```
+
+---
+
+## 🐧 Wdrożenie na Systemach Linux (Linux Server Deployment)
+
+Aplikacja jest w pełni kompatybilna z dowolną dystrybucją systemu Linux (Ubuntu, Debian, Fedora, Arch, CentOS/RHEL, WSL2 itp.) i działa jako lekki serwer webowy (headless):
+
+1. **Uruchomienie jednym poleceniem:**
+```bash
+chmod +x run_server.sh
+./run_server.sh
+```
+Skrypt automatycznie inicjalizuje wirtualne środowisko `venv`, weryfikuje zależności (`fastapi`, `uvicorn`) i uruchamia serwer na interfejsie sieciowym.
+
+2. **Dostęp do aplikacji:**
+Domyślnie serwer nasłuchuje na porcie `8000`:
+- Dostęp lokalny: `http://127.0.0.1:8000`
+- Dostęp sieciowy: `http://<IP_SERWERA>:8000`
+
+Konfiguracja portu i hosta przez zmienne środowiskowe:
+```bash
+HOST=127.0.0.1 PORT=8080 ./run_server.sh
+```
+
+3. **Uruchamianie w tle jako usługa systemowa (`systemd`):**
+Plik `/etc/systemd/system/agents-skills-manager.service`:
+```ini
+[Unit]
+Description=AgentsSkillsManager Server
+After=network.target
+
+[Service]
+Type=simple
+User=appuser
+WorkingDirectory=/opt/skill-manager
+ExecStart=/opt/skill-manager/venv/bin/python -m backend.app
+Restart=always
+RestartSec=5
+Environment=PYTHONPATH=/opt/skill-manager
+Environment=HOST=0.0.0.0
+Environment=PORT=8000
+
+[Install]
+WantedBy=multi-user.target
 ```
 
 ---
@@ -154,7 +203,7 @@ node --check frontend/js/i18n.js && node --check frontend/js/app.js
 
 ---
 
-## 📦 Kompilacja do Pliku .EXE
+## 📦 Kompilacja do Pliku .EXE (Windows)
 
 Aplikację można spakować do samodzielnego pliku wykonywalnego Windows (`release/AgentsSkillsManager.exe`):
 ```bash

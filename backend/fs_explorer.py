@@ -1,3 +1,22 @@
+# ==============================================================================
+# BEZPIECZNY EKSPLORATOR STRUKTURY SYSTEMU PLIKÓW (REQ-FS-EXP-01)
+#
+# Analiza Architektoniczna i Bezpieczeństwa (CWE-22 & Headless Navigation):
+# 1. Kontekst Zastosowania:
+#    Umożliwia wybór katalogu projektu w UI bez konieczności instalowania bibliotek GUI
+#    (np. tkinter) i bez polegania na natywnym oknie dialogowym OS. Kluczowe przy wdrożeniach
+#    serwerowych (Linux/Docker) i obsłudze aplikacji przez sieć lokalną (LAN).
+# 2. Wieloplatformowa Abstrakcja Korzenia (Root & Drive Abstraction):
+#    - Windows: Automatyczne skanowanie liter dysków logicznych (A:\ do Z:\).
+#    - Linux / macOS: Jednolity punkt montowania '/' (Root).
+# 3. Zabezpieczenia i Odporność (Defensive Programming):
+#    - Wyłączenie podążania za dowiązaniami symbolicznymi ('follow_symlinks=False')
+#      zapobiega pętlom rekurencyjnym i nieautoryzowanym ucieczkom z katalogu roboczego.
+#    - Filtrowanie zasobów systemowych: Ukrywanie folderów takich jak 'System Volume Information',
+#      '$Recycle.Bin' czy 'pagefile.sys', których odczyt wywołuje PermissionError.
+#    - Generowanie ścieżki okruszkowej (Breadcrumbs) metodą wstecznej iteracji po hierarchii rodziców.
+# ==============================================================================
+
 import os
 import sys
 import string

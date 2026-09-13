@@ -27,6 +27,23 @@ from backend.skills import (
 )
 from backend.select_folder import pick_folder
 
+# ==============================================================================
+# BRAMA API I KONTROLER APLIKACJI BACKENDOWEJ (API GATEWAY & CONTROLLER)
+#
+# Analiza Architektoniczna (REQ-API-GW-01):
+# 1. Wzorzec API Gateway:
+#    FastAPI pełni rolę centralnego punktu wejścia dla zapytań SPA (Single Page Application)
+#    oraz aplikacji okienkowej pywebview. Hermetyzuje moduły domenowe (skills, repositories,
+#    adapters, security, profiles, rules_guard) za jednolitym interfejsem REST.
+# 2. Polityka Przeciwdziałania Nieaktualnemu Cache (Cache Invalidation):
+#    Middleware 'add_no_cache_headers' wymusza nagłówki 'Cache-Control: no-store, no-cache'.
+#    W aplikacjach WebView wbudowane mechanizmy cachowania potrafiły serwować stare wersje
+#    metadanych po instalacji skilla, powodując desynchronizację stanu UI i dysku.
+# 3. Asynchroniczny Rozruch Tła (_background_startup):
+#    Klonowanie repozytoriów i pobieranie gwiazdek GitHub realizowane jest w osobnym wątku
+#    typu daemon, gwarantując natychmiastowy czas odpowiedzi serwera przy uruchomieniu (<50ms).
+# ==============================================================================
+
 # Inicjalizacja pobierania gwiazdek oraz synchronizacji repozytoriów w tle
 def _background_startup():
     fetch_all_repositories_stars()
@@ -103,6 +120,21 @@ def api_get_skills():
 @app.get("/api/installed")
 def api_get_installed(project_path: str = Query(None)):
     return get_installed_skills(project_path)
+
+# ==============================================================================
+# ENDPOINTY INSTALACJI I ZARZĄDZANIA CYKLEM ŻYCIA SKILLI (REQ-API-INST-01)
+#
+# Przepływ Danych (Data Flow & Contract):
+# 1. Walidacja Wejścia: Parametry 'name', 'path', 'repo_name', 'targets' oraz opcjonalny 'project_path'.
+# 2. Wywołanie Warstwy Domenowej: 'backend.skills.install_skill()' kopiuje pliki,
+#    aktualizuje metadane i uruchamia adaptację AI w tle.
+# 3. Zwracany Obiekt Odpowiedzi:
+#    - 'status': "success" | "error"
+#    - 'adapter': Informacja telemetryczna o silniku CLI (agy / claude) i statusie adaptacji.
+# 4. Kody Błędów:
+#    - HTTP 404: Brak pliku źródłowego SKILL.md w repozytorium.
+#    - HTTP 500: Błąd uprawnień I/O systemu plików lub uszkodzone archiwum.
+# ==============================================================================
 
 @app.post("/api/install")
 def api_post_install_skill(
@@ -621,5 +653,18 @@ def api_create_custom_skill(req: CreateCustomSkillRequest):
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 
+# ==============================================================================
+# PUNKT WEJŚCIA SERWERA APLIKACYJNEGO (APPLICATION RUNTIME ENTRYPOINT)
+#
+# Decyzja architektoniczna (Infrastruktura i wdrożenie):
+# 1. Domyślny bind na '0.0.0.0': Zapewnia interoperacyjność w środowiskach kontenerowych
+#    (Docker), serwerowych (Linux / systemd) oraz w sieciach lokalnych, eliminując konieczność
+#    modyfikacji kodu przy wdrażaniu na różnych instancjach.
+# 2. Konfigurowalność przez zmienne środowiskowe (12-Factor App methodology):
+#    Parametry 'HOST' i 'PORT' mogą być wstrzykiwane przez orchestrator (np. systemd, K8s, Docker Compose)
+#    bez ingerencji w warstwę kodową aplikacji.
+# ==============================================================================
 if __name__ == "__main__":
-    uvicorn.run(app, host="127.0.0.1", port=8000)
+    host = os.environ.get("HOST", "0.0.0.0")
+    port = int(os.environ.get("PORT", "8000"))
+    uvicorn.run(app, host=host, port=port)

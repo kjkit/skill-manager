@@ -91,13 +91,36 @@ def parse_frontmatter_description(content):
         return " ".join([l for l in description_lines if l]).strip()
     return None
 
+# ==============================================================================
+# MODUŁ KATALOGOWANIA I INDEKSOWANIA UMIEJĘTNOŚCI (SKILLS DISCOVERY & INDEXING)
+# ==============================================================================
+
 def scan_repo_skills(repo_path, repo_name):
+    """
+    Skanuje repozytorium źródłowe i buduje strukturę katalogową dostępnych umiejętności.
+    
+    Analiza wymagań biznesowych i wydajnościowych (REQ-CAT-01):
+    Repozytoria społecznościowe (np. agentic-awesome-skills) zawierają tysiące podfolderów.
+    Wykonywanie pełnego rekursywnego przeszukiwania drzewa dyskowego (os.walk) przy każdym
+    zapytaniu użytkownika powodowałoby drastyczny spadek responsywności (Disk I/O Bottleneck).
+    
+    Strategia dwutorowa (Two-tier Discovery Strategy):
+    1. Ścieżka optymalizowana (Fast-path): Sprawdzenie obecności 'skills_index.json'. Jeśli istnieje,
+       katalog jest wczytywany natychmiast z prekompilowanego indeksu w czasie O(1).
+    2. Ścieżka dynamiczna (Deep-walk fallback): W przypadku repozytoriów autorskich lub bez indeksu,
+       wykonywany jest rekursywny spacer os.walk z automatycznym parsowaniem frontmatter YAML.
+       
+    Zabezpieczenia i filtracja:
+    - Odrzucanie folderów technicznych (.git, node_modules, cache).
+    - Eliminacja zasobów zablokowanych (get_repo_exclusions) w celu ochrony przed trojanami/exploitami.
+    """
     from backend.repositories import get_repo_exclusions
     exclusions = get_repo_exclusions(repo_name)
     skills = []
     skills_dir_exists = os.path.exists(os.path.join(repo_path, "skills")) and os.path.isdir(os.path.join(repo_path, "skills"))
     index_file = os.path.join(repo_path, "skills_index.json")
     
+    # Tier 1: Fast-path przez wstępnie przygotowany indeks JSON
     if skills_dir_exists and os.path.exists(index_file):
         try:
             with open(index_file, "r", encoding="utf-8") as f:
@@ -105,6 +128,7 @@ def scan_repo_skills(repo_path, repo_name):
                 for s in items:
                     name = s.get("name", "")
                     path = s.get("path", "")
+                    # Bezpieczeństwo: weryfikacja czy wpis w indeksie nie wskazuje na wykluczone narzędzia ofensywne
                     if exclusions:
                         parts = [p.lower() for p in path.replace("\\", "/").split("/") if p]
                         if any(ex.lower() in [name.lower()] + parts for ex in exclusions):
@@ -117,6 +141,7 @@ def scan_repo_skills(repo_path, repo_name):
         except Exception as e:
             print(f"Error reading index file: {e}")
             
+    # Tier 2: Deep-walk - dynamiczne przeszukiwanie drzewa katalogów
     for root, dirs, files in os.walk(repo_path):
         dirs[:] = [
             d for d in dirs
@@ -417,7 +442,35 @@ def get_installed_skills(project_path=None):
         "installed_details": installed_details
     }
 
+# ==============================================================================
+# MODUŁ INSTALACJI I CYKLU ŻYCIA UMIEJĘTNOŚCI (SKILL LIFECYCLE & DEPLOYMENT)
+# ==============================================================================
+
 def install_skill(name, path, repo_name, targets, project_path=None):
+    """
+    Realizuje wdrożenie (deployment) umiejętności do wyznaczonych środowisk agentowych.
+    
+    Analiza wymagań funkcjonalnych i architektonicznych (REQ-INS-01):
+    1. Rozwiązanie konfliktu zasięgów (Scope Resolution):
+       - Kontekst Projektowy (Project Scope): Jeśli wskazano 'project_path', instalacja następuje
+         wewnątrz projektu deweloperskiego (standard '.agents/skills' dla AGY oraz '.claude/skills' dla Claude).
+         Zapewnia to izolację per-projekt i możliwość commitowania skilli do repozytorium projektu.
+       - Kontekst Globalny (Global Scope): W przypadku braku ścieżki projektu, skill instalowany jest
+         w profilu użytkownika OS (CLI_PATH = ~/.gemini/antigravity-cli, CLAUDE_PATH = ~/.claude/skills).
+    
+    2. Bezpieczeństwo (Security Guardrails):
+       - Weryfikacja blokad (get_repo_exclusions) zapobiega instalacji narzędzi ofensywnych/trojanów.
+       - Sanityzacja starych, niespójnych struktur legacy w katalogu głównym CLI.
+    
+    3. Zarządzanie zmianami użytkownika (Smart 3-Way Merge):
+       - Jeśli użytkownik zmodyfikował wcześniej plik SKILL.md (is_customized == True), aktualizacja
+         skilla z repozytorium nie nadpisuje brutalnie jego kodu, lecz wykonuje 3-stronne scalenie
+         (Base vs User-Custom vs Upstream-New) chroniąc autorskie instrukcje.
+    
+    4. Asynchroniczna adaptacja środowiskowa (AI OS Adapter):
+       - W tle uruchamiany jest wątek adaptacyjny, tłumaczący komendy bash na PowerShell (dla Windows)
+         oraz konfigurujący hooki audytowe bez blokowania wątku głównego interfejsu UI.
+    """
     from backend.repositories import get_repo_exclusions
     exclusions = get_repo_exclusions(repo_name)
     parts = [p.lower() for p in (path or "").replace("\\", "/").split("/") if p]
@@ -433,6 +486,7 @@ def install_skill(name, path, repo_name, targets, project_path=None):
             
     src = os.path.join(repo_path, path)
     
+    # Rozstrzyganie ścieżek docelowych na podstawie wybranego kontekstu (Projekt vs Global)
     is_project = False
     if project_path and os.path.exists(project_path) and os.path.isdir(project_path):
         dest_skills = os.path.join(project_path, ".agents", "skills", name)

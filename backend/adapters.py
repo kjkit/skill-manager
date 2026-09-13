@@ -8,8 +8,36 @@ from backend.config import CLI_PATH, CLAUDE_PATH, CREATE_NO_WINDOW
 
 logger = logging.getLogger("skill_adapter")
 
+# ==============================================================================
+# SILNIK ADAPTACJI MIĘDZYŚRODOWISKOWEJ (CROSS-PLATFORM AI ADAPTER & HOOK ENGINE)
+#
+# Kontekst analityczny (Wymaganie REQ-ADP-01):
+# Większość umiejętności open-source w społeczności tworzona jest z myślą o systemach
+# Unix/macOS z założeniem powłoki Bash (np. 'export VAR=val', '&&', 'rm -rf').
+# Wdrożenie takich skilli na stacjach Windows powoduje błędy wykonawcze powłoki PowerShell/CMD.
+#
+# Rozwiązanie projektowe:
+# Moduł wykorzystuje lokalnie zainstalowanego agenta CLI (Google 'agy' lub 'claude')
+# w trybie wsadowym (headless batch processing), realizując 4 zadania transformacyjne:
+# 1. Transformacja komend powłoki: Bash -> Cross-platform (PowerShell / Bash).
+# 2. Wzbogacenie pola 'description': Dodanie słów kluczowych i fraz wyzwalających aktywację modelu.
+# 3. Analiza i detekcja hooków: Identyfikacja potrzeby walidacji, formatowania lub lintera.
+# 4. Sekcja wyzwalaczy: 'When to use this skill' (eliminacja fałszywych aktywacji).
+#
+# Zasada Graceful Degradation:
+# Jeśli użytkownik nie posiada zainstalowanego agenta CLI w zmiennej PATH, operacja
+# adaptacji jest bezpiecznie pomijana bez zgłaszania błędów blokujących instalację.
+# ==============================================================================
+
 def get_cli_engine():
-    """Detects which CLI engine is available locally (agy has priority, then claude)."""
+    """
+    Identyfikuje dostępny w środowisku uruchomieniowym silnik agenta CLI.
+    
+    Priorytetyzacja:
+    1. 'agy' (Google Antigravity CLI) - podstawowy silnik z natywnym wsparciem reguł agy.
+    2. 'claude' / 'claudecode' - silnik Claude Code CLI.
+    Zwraca identyfikator silnika lub None w przypadku braku agenta na stacji.
+    """
     if shutil.which("agy"):
         return "agy"
     if shutil.which("claude"):
@@ -20,8 +48,15 @@ def get_cli_engine():
 
 def adapt_skill_via_cli(skill_dir, skill_name, target="gemini"):
     """
-    Reads SKILL.md from the skill_dir, runs local CLI to adapt commands for Windows,
-    and enriches the frontmatter description with target-specific triggers and metadata.
+    Orkiestruje proces asynchronicznej adaptacji pliku SKILL.md przez agenta CLI.
+    
+    Przepływ danych:
+    1. Odczyt oryginalnego pliku SKILL.md.
+    2. Weryfikacja dostępności silnika CLI (get_cli_engine). W razie braku -> natychmiastowy exit (O(1)).
+    3. Zbudowanie ustrukturyzowanego promptu z precyzyjnymi regułami transformacji składniowej.
+    4. Uruchomienie podprocesu CLI w trybie pojedynczego promptu ('-p') z limitem czasu (timeout=60s).
+    5. Walidacja formatu odpowiedzi (ekstrakcja bloku JSON z potoku stdout).
+    6. Atomowy zapis zoptymalizowanej zawartości pliku SKILL.md.
     """
     skill_md_path = os.path.join(skill_dir, "SKILL.md")
     if not os.path.exists(skill_md_path):

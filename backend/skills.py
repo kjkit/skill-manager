@@ -92,6 +92,8 @@ def parse_frontmatter_description(content):
     return None
 
 def scan_repo_skills(repo_path, repo_name):
+    from backend.repositories import get_repo_exclusions
+    exclusions = get_repo_exclusions(repo_name)
     skills = []
     skills_dir_exists = os.path.exists(os.path.join(repo_path, "skills")) and os.path.isdir(os.path.join(repo_path, "skills"))
     index_file = os.path.join(repo_path, "skills_index.json")
@@ -101,16 +103,26 @@ def scan_repo_skills(repo_path, repo_name):
             with open(index_file, "r", encoding="utf-8") as f:
                 items = json.load(f)
                 for s in items:
+                    name = s.get("name", "")
+                    path = s.get("path", "")
+                    if exclusions:
+                        parts = [p.lower() for p in path.replace("\\", "/").split("/") if p]
+                        if any(ex.lower() in [name.lower()] + parts for ex in exclusions):
+                            continue
                     s["repo_name"] = repo_name
-                    s["abs_path"] = f"/explore/{repo_name}/{s['path']}"
-                    if "name" in s and "path" in s:
+                    s["abs_path"] = f"/explore/{repo_name}/{path}"
+                    if name and path:
                         skills.append(s)
             return skills
         except Exception as e:
             print(f"Error reading index file: {e}")
             
     for root, dirs, files in os.walk(repo_path):
-        dirs[:] = [d for d in dirs if d not in ['.git', '.claude', '.gemini', 'node_modules', 'venv', '__pycache__']]
+        dirs[:] = [
+            d for d in dirs
+            if d not in ['.git', '.claude', '.gemini', 'node_modules', 'venv', '__pycache__']
+            and (not exclusions or d.lower() not in [ex.lower() for ex in exclusions])
+        ]
         
         skill_md_name = None
         for f in files:
@@ -122,6 +134,11 @@ def scan_repo_skills(repo_path, repo_name):
             skill_dir = root
             relative_path = os.path.relpath(skill_dir, repo_path).replace("\\", "/")
             skill_name = os.path.basename(skill_dir)
+            
+            if exclusions:
+                parts = [p.lower() for p in relative_path.split("/") if p]
+                if any(ex.lower() in [skill_name.lower()] + parts for ex in exclusions):
+                    continue
             
             description = ""
             skill_md_path = os.path.join(skill_dir, skill_md_name)
@@ -401,6 +418,12 @@ def get_installed_skills(project_path=None):
     }
 
 def install_skill(name, path, repo_name, targets, project_path=None):
+    from backend.repositories import get_repo_exclusions
+    exclusions = get_repo_exclusions(repo_name)
+    parts = [p.lower() for p in (path or "").replace("\\", "/").split("/") if p]
+    if any(ex.lower() in [name.lower()] + parts for ex in exclusions):
+        raise ValueError(f"Skill '{name}' został wykluczony ze względów bezpieczeństwa (zawiera potencjalnie złośliwe skrypty/narzędzia).")
+
     repos = get_repositories()
     repo_path = REPO_PATH
     for r in repos:

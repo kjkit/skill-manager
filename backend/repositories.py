@@ -8,10 +8,13 @@ import urllib.request
 import zipfile
 import io
 import shutil
+import logging
 from backend.config import (
     BASE_DIR, REPO_PATH, REPOS_CONFIG_PATH, REPOS_DIR, 
     VERSIONS_CACHE_PATH, STARS_CACHE_PATH, CREATE_NO_WINDOW, safe_remove
 )
+
+logger = logging.getLogger(__name__)
 
 def get_github_repo_stars(owner: str, repo: str) -> int | None:
     """Pobiera liczbę gwiazdek repozytorium z GitHub API z obsługą Rate Limit."""
@@ -125,6 +128,158 @@ def get_remote_github_commit_sha(owner, repo):
             continue
     return None, None
 
+REPO_EXCLUDED_PATTERNS = {
+    "agentic-awesome-skills": ["pentest-tools"],
+    "https://github.com/sickn33/agentic-awesome-skills.git": ["pentest-tools"],
+    "https://github.com/sickn33/agentic-awesome-skills": ["pentest-tools"],
+}
+
+def get_repo_exclusions(url_or_name: str) -> list[str]:
+    """Zwraca listę folderów/wzorców wykluczonych z pobierania i indeksowania dla danego repozytorium."""
+    if not url_or_name:
+        return []
+    url_lower = str(url_or_name).lower().strip()
+    for key, exclusions in REPO_EXCLUDED_PATTERNS.items():
+        if key.lower() in url_lower:
+            return list(exclusions)
+    if "agentic-awesome-skills" in url_lower or "sickn33" in url_lower:
+        return ["pentest-tools"]
+    return []
+
+def apply_repo_exclusions_if_needed(repo_path: str, url_or_name: str):
+    """
+    Konfiguruje git sparse-checkout (jeśli repozytorium używa git), aby nigdy nie pobierać/nie sprawdzać
+    wykluczonych katalogów (np. pentest-tools ze złośliwym kodem), oraz usuwa je fizycznie z dysku.
+    """
+    exclusions = get_repo_exclusions(url_or_name)
+    if not exclusions or not repo_path or not os.path.exists(repo_path):
+        return
+
+    # 1. Konfiguracja git sparse-checkout, by git pull i checkout nigdy nie tworzyły tych folderów
+    git_dir = os.path.join(repo_path, ".git")
+    if is_git_available() and os.path.exists(git_dir):
+        try:
+            git_env = os.environ.copy()
+            git_env["GIT_TERMINAL_PROMPT"] = "0"
+            subprocess.run(
+                ["git", "sparse-checkout", "init", "--no-cone"],
+                cwd=repo_path,
+                capture_output=True,
+                text=True,
+                env=git_env,
+                timeout=15,
+                creationflags=CREATE_NO_WINDOW
+            )
+            patterns = ["/*"]
+            for ex in exclusions:
+                patterns.extend([f"!**/{ex}/**", f"!{ex}/**", f"!**/{ex}"])
+            subprocess.run(
+                ["git", "sparse-checkout", "set"] + patterns,
+                cwd=repo_path,
+                capture_output=True,
+                text=True,
+                env=git_env,
+                timeout=15,
+                creationflags=CREATE_NO_WINDOW
+            )
+            subprocess.run(
+                ["git", "checkout"],
+                cwd=repo_path,
+                capture_output=True,
+                text=True,
+                env=git_env,
+                timeout=20,
+                creationflags=CREATE_NO_WINDOW
+            )
+        except Exception as e:
+            logger.warning(f"Błąd konfiguracji sparse-checkout dla {repo_path}: {e}")
+
+    # 2. Bezpieczne usunięcie wykluczonych katalogów z dysku (jeśli już tam były)
+    for ex in exclusions:
+        for root, dirs, files in os.walk(repo_path, topdown=False):
+            if ex in dirs:
+                target_dir = os.path.join(root, ex)
+                try:
+                    safe_remove(target_dir)
+                except Exception as e:
+                    logger.warning(f"Nie udało się usunąć wykluczonego folderu {target_dir}: {e}")
+
+def clone_repository_with_exclusions(url: str, repo_dest: str, exclusions: list[str] = None) -> bool:
+    """Klonuje repozytorium przez git, z obsługą sparse-checkout dla wykluczonych folderów."""
+    git_env = os.environ.copy()
+    git_env["GIT_TERMINAL_PROMPT"] = "0"
+    if not exclusions:
+        try:
+            res = subprocess.run(["git", "clone", url, repo_dest], capture_output=True, text=True, env=git_env, timeout=45, creationflags=CREATE_NO_WINDOW)
+            return res.returncode == 0
+        except Exception:
+            return False
+
+    # Klonowanie ze sparse-checkout, aby złośliwe pliki w ogóle nie trafiły na dysk
+    try:
+        # Najpierw próba z --filter=blob:none (nie ściąga złośliwych obiektów z sieci)
+        res = subprocess.run(
+            ["git", "clone", "--filter=blob:none", "--no-checkout", url, repo_dest],
+            capture_output=True,
+            text=True,
+            env=git_env,
+            timeout=60,
+            creationflags=CREATE_NO_WINDOW
+        )
+        if res.returncode != 0:
+            if os.path.exists(repo_dest):
+                safe_remove(repo_dest)
+            res = subprocess.run(
+                ["git", "clone", "--no-checkout", url, repo_dest],
+                capture_output=True,
+                text=True,
+                env=git_env,
+                timeout=60,
+                creationflags=CREATE_NO_WINDOW
+            )
+            if res.returncode != 0:
+                return False
+
+        subprocess.run(
+            ["git", "sparse-checkout", "init", "--no-cone"],
+            cwd=repo_dest,
+            capture_output=True,
+            text=True,
+            env=git_env,
+            timeout=15,
+            creationflags=CREATE_NO_WINDOW
+        )
+        patterns = ["/*"]
+        for ex in exclusions:
+            patterns.extend([f"!**/{ex}/**", f"!{ex}/**", f"!**/{ex}"])
+        subprocess.run(
+            ["git", "sparse-checkout", "set"] + patterns,
+            cwd=repo_dest,
+            capture_output=True,
+            text=True,
+            env=git_env,
+            timeout=15,
+            creationflags=CREATE_NO_WINDOW
+        )
+        res_co = subprocess.run(
+            ["git", "checkout"],
+            cwd=repo_dest,
+            capture_output=True,
+            text=True,
+            env=git_env,
+            timeout=30,
+            creationflags=CREATE_NO_WINDOW
+        )
+
+        for ex in exclusions:
+            for root, dirs, files in os.walk(repo_dest, topdown=False):
+                if ex in dirs:
+                    safe_remove(os.path.join(root, ex))
+
+        return res_co.returncode == 0
+    except Exception:
+        return False
+
 def download_and_extract_github_zip(owner, repo, repo_path, branch="main"):
     zip_url = f"https://github.com/{owner}/{repo}/archive/refs/heads/{branch}.zip"
     req = urllib.request.Request(zip_url, headers={"User-Agent": "AntigravitySkillsManager"})
@@ -144,6 +299,7 @@ def download_and_extract_github_zip(owner, repo, repo_path, branch="main"):
 
     os.makedirs(repo_path, exist_ok=True)
 
+    exclusions = get_repo_exclusions(f"{owner}/{repo}")
     canonical_repo = os.path.realpath(repo_path)
     with zipfile.ZipFile(io.BytesIO(zip_bytes)) as zf:
         namelist = zf.namelist()
@@ -158,6 +314,12 @@ def download_and_extract_github_zip(owner, repo, repo_path, branch="main"):
             rel_path = member.filename[len(root_dir):]
             if not rel_path:
                 continue
+
+            # Ochrona przed wykluczonymi/złośliwymi folderami (np. pentest-tools)
+            if exclusions:
+                parts = [p.lower() for p in rel_path.replace("\\", "/").split("/") if p]
+                if any(ex.lower() in parts for ex in exclusions):
+                    continue
                 
             target_path = os.path.join(repo_path, rel_path)
             canonical_target = os.path.realpath(target_path)
@@ -466,18 +628,16 @@ def resolve_repo_path(repo_name: str, configured_path: str = None) -> str:
 
 def ensure_repository_cloned(url: str, repo_dest: str) -> bool:
     """Upewnia się, że repozytorium jest pobrane/sklonowane lokalnie do repo_dest."""
+    exclusions = get_repo_exclusions(url)
     if os.path.exists(repo_dest) and os.listdir(repo_dest):
+        if exclusions:
+            apply_repo_exclusions_if_needed(repo_dest, url)
         return True
         
     os.makedirs(os.path.dirname(repo_dest), exist_ok=True)
     cloned_ok = False
     if is_git_available():
-        try:
-            res = subprocess.run(["git", "clone", url, repo_dest], capture_output=True, text=True, creationflags=CREATE_NO_WINDOW)
-            if res.returncode == 0:
-                cloned_ok = True
-        except Exception:
-            pass
+        cloned_ok = clone_repository_with_exclusions(url, repo_dest, exclusions=exclusions)
 
     if not cloned_ok:
         owner, repo_name_gh = parse_github_repo_info(url)
@@ -491,12 +651,15 @@ def ensure_repository_cloned(url: str, repo_dest: str) -> bool:
                             json.dump({"commit_sha": remote_sha, "updated_at": datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")}, f, indent=2)
                     except Exception:
                         pass
-                return True
+                cloned_ok = True
             except Exception:
                 return False
         else:
             return False
             
+    if cloned_ok and exclusions:
+        apply_repo_exclusions_if_needed(repo_dest, url)
+
     return True
 
 SYNC_STATUS = {
@@ -512,6 +675,15 @@ def get_sync_status() -> dict:
 def auto_sync_repositories_in_background():
     """W tle upewnia się, że wszystkie zarejestrowane repozytoria są pobrane lokalnie."""
     repos = get_repositories()
+    # Zastosuj wykluczenia dla istniejących repozytoriów
+    for r in repos:
+        p = r.get("path")
+        target_path = resolve_repo_path(r.get("name"), p)
+        if target_path and os.path.exists(target_path):
+            url = r.get("url") or r.get("name")
+            if get_repo_exclusions(url):
+                apply_repo_exclusions_if_needed(target_path, url)
+
     missing_repos = []
     for r in repos:
         p = r.get("path")
@@ -626,15 +798,9 @@ def add_repository(url, name=None):
     os.makedirs(REPOS_DIR, exist_ok=True)
     
     cloned_ok = False
-    git_env = os.environ.copy()
-    git_env["GIT_TERMINAL_PROMPT"] = "0"
+    exclusions = get_repo_exclusions(url or name)
     if is_git_available():
-        try:
-            res = subprocess.run(["git", "clone", url, repo_dest], capture_output=True, text=True, env=git_env, timeout=30, creationflags=CREATE_NO_WINDOW)
-            if res.returncode == 0:
-                cloned_ok = True
-        except Exception:
-            pass
+        cloned_ok = clone_repository_with_exclusions(url, repo_dest, exclusions=exclusions)
 
     if not cloned_ok:
         owner, repo_name_gh = parse_github_repo_info(url)
@@ -650,6 +816,9 @@ def add_repository(url, name=None):
         else:
             raise RuntimeError("Git clone nie powiódł się i brak obsługi pobierania ZIP dla podanego URL.")
         
+    if exclusions:
+        apply_repo_exclusions_if_needed(repo_dest, url or name)
+
     repos = get_repositories()
     for r in repos:
         if r.get("url") == url or r.get("name") == name:
@@ -702,6 +871,7 @@ def update_repository(name):
     output_msg = ""
     git_env = os.environ.copy()
     git_env["GIT_TERMINAL_PROMPT"] = "0"
+    exclusions = get_repo_exclusions(repo_url or name)
 
     if use_git:
         if not os.path.exists(repo_path) or not os.path.exists(git_dir):
@@ -710,20 +880,22 @@ def update_repository(name):
                 if os.path.exists(repo_path) and not os.path.exists(git_dir):
                     safe_remove(repo_path)
                     
-                try:
-                    res = subprocess.run(["git", "clone", repo_url, repo_path], capture_output=True, text=True, env=git_env, timeout=30, creationflags=CREATE_NO_WINDOW)
-                    if res.returncode == 0:
-                        output_msg = f"Repozytorium '{name}' zostało pomyślnie pobrane (git clone)."
-                    else:
-                        use_git = False
-                except Exception:
+                if clone_repository_with_exclusions(repo_url, repo_path, exclusions=exclusions):
+                    output_msg = f"Repozytorium '{name}' zostało pomyślnie pobrane (git clone)."
+                    if exclusions:
+                        apply_repo_exclusions_if_needed(repo_path, repo_url or name)
+                else:
                     use_git = False
             else:
                 use_git = False
         else:
             try:
+                if exclusions:
+                    apply_repo_exclusions_if_needed(repo_path, repo_url or name)
                 res = subprocess.run(["git", "pull"], cwd=repo_path, capture_output=True, text=True, check=True, env=git_env, timeout=25, creationflags=CREATE_NO_WINDOW)
                 output_msg = res.stdout.strip()
+                if exclusions:
+                    apply_repo_exclusions_if_needed(repo_path, repo_url or name)
             except Exception:
                 use_git = False
 
@@ -757,6 +929,9 @@ def update_repository(name):
                 except Exception:
                     pass
             output_msg = f"Repozytorium '{name}' zostało pomyślnie zaktualizowane (pobrano ZIP z GitHub API)."
+
+        if exclusions:
+            apply_repo_exclusions_if_needed(repo_path, repo_url or name)
         
     write_initial_scan_status(repo_path, "scanning")
     threading.Thread(target=run_snyk_scan, args=(repo_path,), daemon=True).start()

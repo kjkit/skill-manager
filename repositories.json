@@ -2,86 +2,92 @@
   {
     "name": "agentic-awesome-skills",
     "url": "https://github.com/sickn33/agentic-awesome-skills.git",
-    "path": "C:\\Projekty\\SKILLE\\cloned_repos\\agentic-awesome-skills",
+    "path": "cloned_repos/agentic-awesome-skills",
     "is_default": true,
-    "stars": 46356
+    "stars": 47124
   },
   {
     "name": "caveman-skills",
     "url": "https://github.com/JuliusBrussee/skills.git",
-    "path": "C:\\Projekty\\SKILLE\\cloned_repos\\JuliusBrussee-caveman",
-    "stars": 162
+    "path": "cloned_repos/JuliusBrussee-caveman",
+    "stars": 161
   },
   {
     "name": "taste-skills",
     "url": "https://github.com/Leonxlnx/taste-skill.git",
-    "path": "C:\\Projekty\\SKILLE\\cloned_repos\\taste-skill",
-    "stars": 86771
+    "path": "cloned_repos/taste-skill",
+    "stars": 91539
   },
   {
     "name": "antrophics-oficial-skills",
     "url": "https://github.com/anthropics/skills.git",
-    "path": "C:\\Projekty\\SKILLE\\cloned_repos\\antrophics_oficial",
-    "stars": 176072
+    "path": "cloned_repos/antrophics_oficial",
+    "stars": 179185
   },
   {
     "name": "ui-ux-pro-max-skills",
     "url": "https://github.com/nextlevelbuilder/ui-ux-pro-max-skill",
-    "path": "C:\\Projekty\\SKILLE\\cloned_repos\\ui-ux-pro-max-skill",
-    "stars": 127296
+    "path": "cloned_repos/ui-ux-pro-max-skill",
+    "stars": 132013
   },
   {
     "name": "mattpocock-skills",
     "url": "https://github.com/mattpocock/skills.git",
-    "path": "C:\\Projekty\\SKILLE\\cloned_repos\\mattpocock-skills",
-    "stars": 261006
+    "path": "cloned_repos/mattpocock-skills",
+    "stars": 272965
   },
   {
     "name": "obra-superpowers-skills",
     "url": "https://github.com/obra/superpowers.git",
-    "path": "C:\\Projekty\\SKILLE\\cloned_repos\\obra-superpowers-skills",
-    "stars": 286073
+    "path": "cloned_repos/obra-superpowers-skills",
+    "stars": 293459
   },
   {
     "name": "coreyhaines31-marketing-skills",
     "url": "https://github.com/coreyhaines31/marketingskills.git",
-    "path": "C:\\Projekty\\SKILLE\\cloned_repos\\coreyhaines31-marketing-skills",
-    "stars": 49930
+    "path": "cloned_repos/coreyhaines31-marketing-skills",
+    "stars": 52028
   },
   {
     "name": "davila7-skills",
     "url": "https://github.com/davila7/claude-code-templates.git",
-    "path": "C:\\Projekty\\SKILLE\\cloned_repos\\davila7-skills",
-    "stars": 30694
+    "path": "cloned_repos/davila7-skills",
+    "stars": 32235
   },
   {
     "name": "mvanhorn-last30days",
     "url": "https://github.com/mvanhorn/last30days-skill.git",
-    "path": "C:\\Projekty\\SKILLE\\cloned_repos\\mvanhorn-last30days",
-    "stars": 61952
+    "path": "cloned_repos/mvanhorn-last30days",
+    "stars": 63277
   },
   {
     "name": "handoff-skill",
     "url": "https://github.com/simplybychris/handoff-skill.git",
-    "path": "C:\\Projekty\\SKILLE\\cloned_repos\\handoff-skill",
+    "path": "cloned_repos/handoff-skill",
     "stars": 18
   },
   {
     "name": "davidondrej-skills",
     "url": "https://github.com/davidondrej/skills.git",
-    "path": "C:\\Projekty\\SKILLE\\cloned_repos\\davidondrej-skills",
-    "stars": 4018
+    "path": "cloned_repos/davidondrej-skills",
+    "stars": 4093
   },
   {
     "name": "impeccable-skills",
     "url": "https://github.com/pbakaus/impeccable.git",
-    "path": "C:\\Projekty\\SKILLE\\cloned_repos\\impeccable-skills",
-    "stars": 67749
+    "path": "cloned_repos/impeccable-skills",
+    "stars": 72990
   },
   {
     "name": "eigent-skills",
     "url": "https://github.com/eigent-ai/eigent.git",
-    "path": "C:\\Projekty\\SKILLE\\cloned_repos\\eigent-skills",
-    "stars": 15259
+    "path": "cloned_repos/eigent-skills",
+    "stars": 15451
+  },
+  {
+    "name": "agent-skills-for-context-engineering",
+    "url": "https://github.com/muratcankoylan/Agent-Skills-for-Context-Engineering.git",
+    "path": "cloned_repos/agent-skills-for-context-engineering",
+    "stars": 18051
   }
 ]

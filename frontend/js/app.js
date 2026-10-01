@@ -709,7 +709,7 @@ async function checkSyncStatus() {
 }
 
 // Główna funkcja inicjalizacyjna stanu i powiązań DOM
-async function init() {
+async function init(forceSkillsReload = false) {
     try {
         projectPath = localStorage.getItem('catalog_projectPath') || '';
         const projectInput = document.getElementById('project-path-input');
@@ -721,8 +721,9 @@ async function init() {
 
         // Parallel fetch
         const metaUrl = projectPath ? `/api/installed-meta?project_path=${encodeURIComponent(projectPath)}` : '/api/installed-meta';
+        const skillsUrl = forceSkillsReload ? '/api/skills?force=true' : '/api/skills';
         const [skillsRes, installedRes, metaRes] = await Promise.all([
-            fetch('/api/skills'),
+            fetch(skillsUrl),
             fetch(installedUrl),
             fetch(metaUrl)
         ]);
@@ -1047,7 +1048,9 @@ function renderRepoFilters() {
         const active = currentRepoFilter === repo.name ? 'active' : '';
         const count = skills.filter(s => s.repo_name === repo.name).length;
         const starHtml = repo.stars ? ` <span style="color: #fbbf24; font-size: 0.72rem; font-weight: 700; margin-left: 2px;">⭐${formatStars(repo.stars)}</span>` : '';
-        container.innerHTML += `<button class="status-btn ${active}" data-repo="${repo.name}">${repo.name} (${count})${starHtml}</button>`;
+        const repoObj = (allRepositories || []).find(r => r.name === repo.name);
+        const notDownloadedBadge = (repoObj && repoObj.is_downloaded === false) ? ' <span title="' + t('modal.repo.status_not_downloaded') + '">📥</span>' : '';
+        container.innerHTML += `<button class="status-btn ${active}" data-repo="${repo.name}">${repo.name} (${count})${starHtml}${notDownloadedBadge}</button>`;
     });
     
     // Bind click events
@@ -1314,7 +1317,27 @@ function renderNextSkillsChunk(reset = false) {
     const noResultsEl = document.getElementById('no-results-element') || document.getElementById('no-results');
 
     if (currentFilteredSkills.length === 0) {
-        if (noResultsEl) noResultsEl.style.display = 'block';
+        if (noResultsEl) {
+            noResultsEl.style.display = 'block';
+            const activeRepoObj = currentRepoFilter !== 'all' ? (allRepositories || []).find(r => r.name === currentRepoFilter) : null;
+            if (activeRepoObj && activeRepoObj.is_downloaded === false) {
+                noResultsEl.innerHTML = `
+                    <div style="display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 24px; text-align: center;">
+                        <svg xmlns="http://www.w3.org/2000/svg" width="52" height="52" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" style="margin-bottom: 16px; color: #60a5fa;"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>
+                        <h3 style="font-size: 1.15rem; color: #fff; margin: 0 0 8px 0; font-weight: 600;">${t('state.repo_not_downloaded_title', { name: activeRepoObj.name })}</h3>
+                        <p style="font-size: 0.88rem; color: var(--text-muted); margin: 0 0 18px 0; max-width: 480px; line-height: 1.4;">${t('state.repo_not_downloaded_desc')}</p>
+                        <button class="btn btn-primary" onclick="downloadRepoFromEmptyState('${activeRepoObj.name}', this)" style="padding: 10px 22px; font-size: 0.88rem; border-radius: 8px; cursor: pointer; display: inline-flex; align-items: center; gap: 8px; font-weight: 600; background: linear-gradient(135deg, #3b82f6 0%, #2563eb 100%); border: none; color: #fff; box-shadow: 0 4px 12px rgba(37, 99, 235, 0.25);">
+                            <span>📥</span> ${t('modal.repo.btn_download')}
+                        </button>
+                    </div>
+                `;
+            } else {
+                noResultsEl.innerHTML = `
+                    <svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" style="margin-bottom: 16px; color: var(--text-muted);"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line><line x1="8" y1="11" x2="14" y2="11"></line></svg>
+                    <p data-i18n="state.no_results">${t('state.no_results')}</p>
+                `;
+            }
+        }
         if (loadMoreContainer) loadMoreContainer.style.display = 'none';
         return;
     }
@@ -1972,11 +1995,18 @@ function renderRepositoriesList(repos) {
     if (!list || !Array.isArray(repos)) return;
     list.innerHTML = '';
     repos.forEach(r => {
+        const isDownloaded = r.is_downloaded !== false;
         const removeBtn = `<button onclick="removeRepository('${r.name}')" style="background: rgba(239, 68, 68, 0.15); border: 1px solid rgba(239, 68, 68, 0.3); color: #ef4444; padding: 4px 10px; border-radius: 8px; font-size: 0.75rem; cursor: pointer;">${t('modal.repo.btn_remove')}</button>`;
-        const updateBtn = `<button onclick="updateRepository('${r.name}', this)" style="background: rgba(16, 185, 129, 0.15); border: 1px solid rgba(16, 185, 129, 0.3); color: #10b981; padding: 4px 10px; border-radius: 8px; font-size: 0.75rem; cursor: pointer; margin-right: 6px;">${t('modal.repo.btn_update')}</button>`;
+        const updateBtnStyle = isDownloaded
+            ? "background: rgba(16, 185, 129, 0.15); border: 1px solid rgba(16, 185, 129, 0.3); color: #10b981;"
+            : "background: rgba(59, 130, 246, 0.15); border: 1px solid rgba(59, 130, 246, 0.3); color: #60a5fa;";
+        const updateBtnText = isDownloaded ? t('modal.repo.btn_update') : (t('modal.repo.btn_download') || 'Pobierz');
+        const updateBtn = `<button onclick="updateRepository('${r.name}', this)" style="${updateBtnStyle} padding: 4px 10px; border-radius: 8px; font-size: 0.75rem; cursor: pointer; margin-right: 6px; font-weight: 500;">${updateBtnText}</button>`;
         
         let snykStatusHtml = '';
-        if (r.snyk_status === 'scanning') {
+        if (!isDownloaded) {
+            snykStatusHtml = `<span style="font-size: 0.7rem; color: #60a5fa; font-weight: 500;">${t('modal.repo.status_not_downloaded')}</span>`;
+        } else if (r.snyk_status === 'scanning') {
             snykStatusHtml = `<span style="font-size: 0.7rem; color: #f59e0b; font-weight: 600; display: inline-flex; align-items: center; gap: 4px;"><span style="display: inline-block; width: 6px; height: 6px; background: #f59e0b; border-radius: 50%;"></span> ${t('modal.repo.status_scanning')}</span>`;
         } else if (r.snyk_status === 'vulnerable') {
             const scanTime = r.snyk_scan_time ? ` (${r.snyk_scan_time})` : '';
@@ -2037,20 +2067,22 @@ async function loadRepositories() {
 
 async function updateRepository(name, btn) {
     const originalText = btn.innerHTML;
-    btn.innerHTML = t('modal.repo.btn_updating');
+    const targetRepo = (allRepositories || []).find(r => r.name === name);
+    const wasDownloaded = targetRepo ? targetRepo.is_downloaded !== false : true;
+    btn.innerHTML = wasDownloaded ? t('modal.repo.btn_updating') : (t('modal.repo.btn_downloading') || 'Pobieranie...');
     btn.disabled = true;
     try {
         const res = await fetch(`/api/repositories/update?name=${encodeURIComponent(name)}`, { method: 'POST' });
         const data = await res.json();
         if (res.ok) {
-            btn.innerHTML = t('modal.repo.btn_updated');
+            btn.innerHTML = wasDownloaded ? t('modal.repo.btn_updated') : (t('modal.repo.btn_downloaded') || 'Pobrane!');
             btn.style.background = 'rgba(16, 185, 129, 0.3)';
             setTimeout(() => {
                 btn.innerHTML = originalText;
                 btn.disabled = false;
                 btn.style.background = '';
             }, 2000);
-            init();
+            init(true);
             startScanPolling();
         } else {
             const errPrefix = (typeof getCurrentLanguage === 'function' && getCurrentLanguage() === 'en') ? 'Repository update error: ' : 'Błąd aktualizacji repozytorium: ';
@@ -2071,6 +2103,10 @@ async function updateRepository(name, btn) {
     }
 }
 
+async function downloadRepoFromEmptyState(name, btn) {
+    await updateRepository(name, btn);
+}
+
 async function removeRepository(name) {
     if (!await showCustomConfirm(t('dialog.confirm_title'), t('modal.repo.delete_confirm', { name }))) return;
     try {
@@ -2082,7 +2118,7 @@ async function removeRepository(name) {
                 : `Pomyślnie usunięto repozytorium '${name}'.`;
             await showCustomAlert(t('dialog.success_title'), successMsg, "success");
             loadRepositories();
-            init();
+            init(true);
         } else {
             await showCustomAlert(t('dialog.error_title'), data.detail, "error");
         }
@@ -2100,7 +2136,7 @@ async function renameRepositoryPrompt(oldName) {
         const data = await res.json();
         if (res.ok) {
             loadRepositories();
-            init();
+            init(true);
         } else {
             await showCustomAlert(t('dialog.error_title'), data.detail, "error");
         }
@@ -2132,7 +2168,7 @@ document.getElementById('add-repo-form').addEventListener('submit', async (e) =>
                 : 'Pomyślnie sklonowano i dodano repozytorium. Skanowanie bezpieczeństwa Snyk zostało uruchomione w tle.';
             await showCustomAlert(t('dialog.success_title'), addedMsg, "success");
             loadRepositories();
-            init();
+            init(true);
             startScanPolling();
         } else {
             await showCustomAlert(t('dialog.error_title'), data.detail, "error");

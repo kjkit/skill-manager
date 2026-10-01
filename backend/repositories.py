@@ -575,6 +575,11 @@ def run_snyk_scan(repo_path):
     finally:
         with ACTIVE_SCANS_LOCK:
             ACTIVE_SCANS.discard(abs_path)
+        try:
+            from backend.skills import invalidate_skills_cache
+            invalidate_skills_cache()
+        except Exception:
+            pass
 
 from backend.config import (
     BASE_DIR, REPO_PATH, REPOS_CONFIG_PATH, REPOS_DIR, 
@@ -585,73 +590,78 @@ DEFAULT_REPOSITORIES = [
     {
         "name": "agentic-awesome-skills",
         "url": "https://github.com/sickn33/agentic-awesome-skills.git",
-        "path": os.path.join(REPOS_DIR, "agentic-awesome-skills"),
+        "path": "cloned_repos/agentic-awesome-skills",
         "is_default": True
     },
     {
         "name": "caveman-skills",
         "url": "https://github.com/JuliusBrussee/skills.git",
-        "path": os.path.join(REPOS_DIR, "JuliusBrussee-caveman")
+        "path": "cloned_repos/JuliusBrussee-caveman"
     },
     {
         "name": "taste-skills",
         "url": "https://github.com/Leonxlnx/taste-skill.git",
-        "path": os.path.join(REPOS_DIR, "taste-skill")
+        "path": "cloned_repos/taste-skill"
     },
     {
         "name": "antrophics-oficial-skills",
         "url": "https://github.com/anthropics/skills.git",
-        "path": os.path.join(REPOS_DIR, "antrophics_oficial")
+        "path": "cloned_repos/antrophics_oficial"
     },
     {
         "name": "ui-ux-pro-max-skills",
         "url": "https://github.com/nextlevelbuilder/ui-ux-pro-max-skill",
-        "path": os.path.join(REPOS_DIR, "ui-ux-pro-max-skill")
+        "path": "cloned_repos/ui-ux-pro-max-skill"
     },
     {
         "name": "mattpocock-skills",
         "url": "https://github.com/mattpocock/skills.git",
-        "path": os.path.join(REPOS_DIR, "mattpocock-skills")
+        "path": "cloned_repos/mattpocock-skills"
     },
     {
         "name": "obra-superpowers-skills",
         "url": "https://github.com/obra/superpowers.git",
-        "path": os.path.join(REPOS_DIR, "obra-superpowers-skills")
+        "path": "cloned_repos/obra-superpowers-skills"
     },
     {
         "name": "coreyhaines31-marketing-skills",
         "url": "https://github.com/coreyhaines31/marketingskills.git",
-        "path": os.path.join(REPOS_DIR, "coreyhaines31-marketing-skills")
+        "path": "cloned_repos/coreyhaines31-marketing-skills"
     },
     {
         "name": "davila7-skills",
         "url": "https://github.com/davila7/claude-code-templates.git",
-        "path": os.path.join(REPOS_DIR, "davila7-skills")
+        "path": "cloned_repos/davila7-skills"
     },
     {
         "name": "mvanhorn-last30days",
         "url": "https://github.com/mvanhorn/last30days-skill.git",
-        "path": os.path.join(REPOS_DIR, "mvanhorn-last30days")
+        "path": "cloned_repos/mvanhorn-last30days"
     },
     {
         "name": "handoff-skill",
         "url": "https://github.com/simplybychris/handoff-skill.git",
-        "path": os.path.join(REPOS_DIR, "handoff-skill")
+        "path": "cloned_repos/handoff-skill"
     },
     {
         "name": "davidondrej-skills",
         "url": "https://github.com/davidondrej/skills.git",
-        "path": os.path.join(REPOS_DIR, "davidondrej-skills")
+        "path": "cloned_repos/davidondrej-skills"
     },
     {
         "name": "impeccable-skills",
         "url": "https://github.com/pbakaus/impeccable.git",
-        "path": os.path.join(REPOS_DIR, "impeccable-skills")
+        "path": "cloned_repos/impeccable-skills"
     },
     {
         "name": "eigent-skills",
         "url": "https://github.com/eigent-ai/eigent.git",
-        "path": os.path.join(REPOS_DIR, "eigent-skills")
+        "path": "cloned_repos/eigent-skills"
+    },
+    {
+        "name": "agent-skills-for-context-engineering",
+        "url": "https://github.com/muratcankoylan/Agent-Skills-for-Context-Engineering.git",
+        "path": "cloned_repos/agent-skills-for-context-engineering"
     }
 ]
 
@@ -739,34 +749,47 @@ def get_sync_status() -> dict:
     return dict(SYNC_STATUS)
 
 def auto_sync_repositories_in_background():
-    """W tle upewnia się, że wszystkie zarejestrowane repozytoria są pobrane lokalnie."""
+    """
+    W tle upewnia się, że domyślne repozytorium jest pobrane lokalnie oraz że wykluczenia są zaaplikowane.
+    Optymalizacja rozruchu (REQ-REPO-05):
+    Automatyczny bootstrap pobiera tylko domyślne repozytorium ('is_default': True, np. agentic-awesome-skills).
+    Pozostałe zarejestrowane repozytoria społeczności pozostają dostępne do pobrania na żądanie (on-demand),
+    co eliminuje długie kolejki klonowania i niepotrzebne zużycie pasma sieciowego przy pierwszym starcie.
+    """
+    os.makedirs(REPOS_DIR, exist_ok=True)
     repos = get_repositories()
-    # Zastosuj wykluczenia dla istniejących repozytoriów
+    
+    # 1. Zastosuj wykluczenia bezpieczeństwa dla już istniejących repozytoriów
     for r in repos:
         p = r.get("path")
         target_path = resolve_repo_path(r.get("name"), p)
-        if target_path and os.path.exists(target_path):
+        if target_path and os.path.exists(target_path) and os.path.isdir(target_path):
             url = r.get("url") or r.get("name")
             if get_repo_exclusions(url):
                 apply_repo_exclusions_if_needed(target_path, url)
 
-    missing_repos = []
-    for r in repos:
+    # 2. Wyznacz domyślne repozytorium do rozruchu pierwszego uruchomienia
+    default_repos = [r for r in repos if r.get("is_default") is True]
+    if not default_repos and repos:
+        default_repos = [repos[0]]
+
+    missing_defaults = []
+    for r in default_repos:
         p = r.get("path")
         target_path = resolve_repo_path(r.get("name"), p)
-        if not target_path or not os.path.exists(target_path) or not os.listdir(target_path):
+        if not target_path or not os.path.exists(target_path) or not os.path.isdir(target_path) or not os.listdir(target_path):
             if r.get("url"):
-                missing_repos.append((r, target_path))
+                missing_defaults.append((r, target_path))
 
-    if not missing_repos:
+    if not missing_defaults:
         SYNC_STATUS["is_syncing"] = False
         return
 
     SYNC_STATUS["is_syncing"] = True
-    SYNC_STATUS["total"] = len(missing_repos)
+    SYNC_STATUS["total"] = len(missing_defaults)
     SYNC_STATUS["completed"] = 0
 
-    for idx, (r, target_path) in enumerate(missing_repos):
+    for idx, (r, target_path) in enumerate(missing_defaults):
         repo_name = r.get("name", "repo")
         SYNC_STATUS["current_repo"] = repo_name
         SYNC_STATUS["completed"] = idx
@@ -779,7 +802,7 @@ def auto_sync_repositories_in_background():
             except Exception:
                 pass
 
-    SYNC_STATUS["completed"] = len(missing_repos)
+    SYNC_STATUS["completed"] = len(missing_defaults)
     SYNC_STATUS["is_syncing"] = False
     SYNC_STATUS["current_repo"] = ""
     try:
@@ -829,25 +852,36 @@ def get_repositories():
         if def_r.get("name") not in existing_names and def_r.get("url") not in existing_urls:
             repos.append(dict(def_r))
 
-    # 4. Normalizacja ścieżek z użyciem inteligentnego resolvera
-    updated = False
+    # 4. Zapis do REPOS_CONFIG_PATH ze ścieżkami względnymi (przenośność między środowiskami)
+    repos_to_save = []
     for r in repos:
-        p = r.get("path")
-        name = r.get("name")
-        resolved = resolve_repo_path(name, p)
-        if resolved and r.get("path") != resolved:
-            r["path"] = resolved
-            updated = True
+        r_copy = dict(r)
+        p = r_copy.get("path")
+        name = r_copy.get("name", "")
+        if p and os.path.isabs(p):
+            try:
+                rel = os.path.relpath(p, BASE_DIR).replace("\\", "/")
+                if not rel.startswith(".."):
+                    r_copy["path"] = rel
+                else:
+                    r_copy["path"] = f"cloned_repos/{name}"
+            except Exception:
+                r_copy["path"] = f"cloned_repos/{name}"
+        elif not p:
+            r_copy["path"] = f"cloned_repos/{name}"
+        repos_to_save.append(r_copy)
 
-        r["stars"] = get_cached_stars_for_repo(r.get("url", ""))
-
-    # 5. Zapis do REPOS_CONFIG_PATH
     try:
         os.makedirs(os.path.dirname(REPOS_CONFIG_PATH), exist_ok=True)
         with open(REPOS_CONFIG_PATH, "w", encoding="utf-8") as f:
-            json.dump(repos, f, indent=2, ensure_ascii=False)
+            json.dump(repos_to_save, f, indent=2, ensure_ascii=False)
     except Exception:
         pass
+
+    # 5. W pamięci runtime udostępniamy w pełni rozwiązane ścieżki absolutne oraz gwiazdki
+    for r in repos:
+        r["path"] = resolve_repo_path(r.get("name"), r.get("path"))
+        r["stars"] = get_cached_stars_for_repo(r.get("url", ""))
             
     return repos
 
@@ -893,14 +927,38 @@ def add_repository(url, name=None):
     repos.append({
         "name": name,
         "url": url,
-        "path": repo_dest
+        "path": f"cloned_repos/{name}"
     })
     
+    repos_to_save = []
+    for r in repos:
+        r_copy = dict(r)
+        p = r_copy.get("path")
+        r_name = r_copy.get("name", "")
+        if p and os.path.isabs(p):
+            try:
+                rel = os.path.relpath(p, BASE_DIR).replace("\\", "/")
+                if not rel.startswith(".."):
+                    r_copy["path"] = rel
+                else:
+                    r_copy["path"] = f"cloned_repos/{r_name}"
+            except Exception:
+                r_copy["path"] = f"cloned_repos/{r_name}"
+        elif not p:
+            r_copy["path"] = f"cloned_repos/{r_name}"
+        repos_to_save.append(r_copy)
+
     with open(REPOS_CONFIG_PATH, "w", encoding="utf-8") as f:
-        json.dump(repos, f, indent=2, ensure_ascii=False)
+        json.dump(repos_to_save, f, indent=2, ensure_ascii=False)
         
     write_initial_scan_status(repo_dest, "scanning")
     threading.Thread(target=run_snyk_scan, args=(repo_dest,), daemon=True).start()
+    
+    try:
+        from backend.skills import invalidate_skills_cache
+        invalidate_skills_cache()
+    except Exception:
+        pass
     
     return name
 
@@ -912,11 +970,37 @@ def remove_repository(name):
         
     for r in repos:
         if r.get("name") == name:
-            safe_remove(r.get("path"))
+            p = resolve_repo_path(name, r.get("path"))
+            if p and os.path.exists(p) and os.path.isdir(p):
+                safe_remove(p)
             break
             
+    repos_to_save = []
+    for r in new_repos:
+        r_copy = dict(r)
+        p = r_copy.get("path")
+        r_name = r_copy.get("name", "")
+        if p and os.path.isabs(p):
+            try:
+                rel = os.path.relpath(p, BASE_DIR).replace("\\", "/")
+                if not rel.startswith(".."):
+                    r_copy["path"] = rel
+                else:
+                    r_copy["path"] = f"cloned_repos/{r_name}"
+            except Exception:
+                r_copy["path"] = f"cloned_repos/{r_name}"
+        elif not p:
+            r_copy["path"] = f"cloned_repos/{r_name}"
+        repos_to_save.append(r_copy)
+
     with open(REPOS_CONFIG_PATH, "w", encoding="utf-8") as f:
-        json.dump(new_repos, f, indent=2, ensure_ascii=False)
+        json.dump(repos_to_save, f, indent=2, ensure_ascii=False)
+
+    try:
+        from backend.skills import invalidate_skills_cache
+        invalidate_skills_cache()
+    except Exception:
+        pass
 
 def update_repository(name):
     repos = get_repositories()
@@ -925,12 +1009,8 @@ def update_repository(name):
     if not repo:
         raise ValueError("Repozytorium nie zostało znalezione.")
         
-    repo_path = repo.get("path")
+    repo_path = resolve_repo_path(name, repo.get("path"))
     repo_url = repo.get("url")
-
-    if not repo_path:
-        repo_path = os.path.join(REPOS_DIR, name)
-        repo["path"] = repo_path
 
     git_dir = os.path.join(repo_path, ".git")
     use_git = is_git_available()
@@ -1015,6 +1095,12 @@ def update_repository(name):
                 json.dump(cache, f, indent=2, ensure_ascii=False)
         except Exception:
             pass
+
+    try:
+        from backend.skills import invalidate_skills_cache
+        invalidate_skills_cache()
+    except Exception:
+        pass
             
     return output_msg
 
@@ -1080,3 +1166,9 @@ def rename_repository(old_name, new_name):
                 json.dump(new_cache, f, indent=2, ensure_ascii=False)
         except Exception as e:
             print(f"Error updating versions_cache.json on rename: {e}")
+
+    try:
+        from backend.skills import invalidate_skills_cache
+        invalidate_skills_cache()
+    except Exception:
+        pass

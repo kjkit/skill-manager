@@ -4,8 +4,8 @@
 # ==============================================================================
 # System: AgentsSkillsManager
 # Status: PRODUCTION-READY / LIVING SPECIFICATION
-# Ostatnia Aktualizacja: 2026-09-13
-# Wersja Specyfikacji: 2.1.0
+# Ostatnia Aktualizacja: 2026-10-01
+# Wersja Specyfikacji: 2.2.2
 # Rola: Główna Specyfikacja Architektoniczna, Funkcjonalna i Operacyjna
 # ==============================================================================
 
@@ -105,8 +105,24 @@ graph TD
     SEC --> AUDIT_SNYK
 ```
 
-### 3.1. Warstwa Prezentacji (Frontend)
-* **Kompaktowa Architektura Bezframeworkowa**: Czysty HTML5, zaawansowany CSS3 (Dark Theme z paletą Slate/Emerald/Indigo) oraz modularny Vanilla ES6+ JavaScript.
+### 3.1. Warstwa Prezentacji i System Designu (Industrial SecOps / Cyber-Command)
+* **Wzorzec Wizualny**: Odrzucenie generycznych szablonów SaaS (np. fioletowo-białe gradienty, domyślny Inter) na rzecz dedykowanego systemu projektowego **Industrial SecOps / Cyber-Command** (DFII Score: 13/15).
+* **Paleta Barw i Tokeny Semantyczne**:
+  * Głęboka baza węglowa (*Deep Carbon*): `--bg-dark: #07090e`, `--bg-card: #0d1117`, `--bg-card-hover: #161b22`.
+  * Akcent pierwotny (*Phosphor Emerald SecOps*): `--primary: #10b981`, `--primary-hover: #059669` (zielona telemetria bezpieczeństwa i gotowości operacyjnej).
+  * Akcent wtórny (*Cyber Cyan*): `--secondary: #06b6d4` (zasięg globalny, interaktywne stany telemetryczne).
+  * Ostrzeżenie i Audyt (*Industrial Amber*): `--warning: #f59e0b` (skille do aktualizacji, średnie ryzyko).
+  * Alarm SecOps (*Tactical Crimson*): `--danger: #ef4444` (wykryte podatności Snyk / CVE).
+* **Tekstura Tła i Mikrosiatka**:
+  * Dwuwarstwowa subpikselowa siatka punktowa (`radial-gradient` o krokach 28px i 56px) w odcieniach emerald/cyan imitująca terminale wojskowe i monitory telemetryczne SOC/NOC.
+* **Typografia Trójwarstwowa**:
+  * *Body & UI Controls*: **Plus Jakarta Sans** (nowoczesny, techniczny sans-serif o wysokiej czytelności).
+  * *Nagłówki i Tytuły Sekcji*: **Space Grotesk** (geometryczny krój command-console).
+  * *Telemetria, Liczniki, Badges i Kod*: **JetBrains Mono** (stała szerokość znaków, ligatury programistyczne).
+* **Architektura Kart Skill-Card**:
+  * Krawędź telemetryczna: lewa ramka akcentująca `border-left: 3px solid rgba(16, 185, 129, 0.35)` zmieniająca się na pełną luminescencję po najechaniu.
+  * Promień zaokrąglenia 10px-12px, sub-pixelowe obramowanie `1px solid rgba(255, 255, 255, 0.07)`.
+* **Kompaktowa Architektura Bezframeworkowa**: Czysty HTML5, zaawansowany CSS3 z natywnymi zmiennymi CSS oraz modularny Vanilla ES6+ JavaScript.
 * **Brak Zależności od Ciężkich Frameworków**: Wybór podyktowany wymaganiami wydajnościowymi silników WebView oraz natychmiastowym czasem ładowania (<100ms) i zerowym narzutem bundlera w środowiskach deweloperskich.
 * **Internacjonalizacja (i18n)**: Dwujęzyczność (PL / EN) z automatyczną detekcją preferencji przeglądarki, trwałością w `localStorage` i deklaratywnym bindowaniem `data-i18n*`.
 * **Wirtualizacja DOM (Chunking)**: Paginacja wirtualna co 60 elementów (`SKILLS_PAGE_CHUNK = 60`) sprzężona z `IntersectionObserver` eliminująca spadki FPS przy ponad 2000 skilli.
@@ -136,6 +152,9 @@ graph TD
 * **REQ-CAT-05: Wbudowany Edytor SKILL.md (In-App IDE)**
   * Bezpośredni podgląd i edycja instrukcji Markdown w oknie modalnym.
   * Śledzenie stanu niespójności (`isSkillEditorDirty`), skrót `Ctrl+S` / `Cmd+S`, licznik znaków i ochrona przed utratą zmian.
+* **REQ-CAT-06: Parsowanie Tożsamości Skilla z YAML Frontmatter**
+  * Silnik skanowania (`scan_repo_skills`) ekstraktuje deklarowaną tożsamość `name:` bezpośrednio z nagłówka frontmatter `SKILL.md` (zgodnie ze specyfikacją agentów AI: Google Antigravity, Claude Code), zapobiegając błędnemu przypisaniu nazwy folderu i obsługując kolekcje w katalogu głównym repozytorium (`path: "."`).
+  * Zabezpieczenie instalatora (`install_skill`): eliminacja kopiowania obiektów `.git`, `.github`, `node_modules`, `venv` i `snyk_scan.*` przy instalacji skilli.
 
 ### 4.2. Cykl Życia i Instalacja Skilli (Lifecycle & Installation)
 * **REQ-INS-01: Rozstrzyganie Zasięgu (Scope Resolution)**
@@ -160,6 +179,14 @@ graph TD
 * **REQ-REPO-03: Automatyczna Synchronizacja w Tle i Gwiazdki GitHub**
   * Cykliczne pobieranie metadanych gwiazdek GitHub (GitHub Stars API) z buforowaniem w `stars_cache.json` dla unikania limitów Rate-Limit.
   * Opcja "Aktualizuj wszystkie repozytoria" jednym kliknięciem z raportowaniem postępu.
+* **REQ-REPO-04: Natychmiastowa Unieważnialność Pamięci Podręcznej Skilli (Cache Invalidation on Repository Lifecycle & Scans)**
+  * Każda operacja cyklu życia repozytorium (dodanie `add_repository`, usunięcie `remove_repository`, zmiana nazwy `rename_repository`, aktualizacja `update_repository`) oraz zakończenie skanowania bezpieczeństwa Snyk `run_snyk_scan()` bezwzględnie unieważnia globalną pamięć podręczną skilli (`invalidate_skills_cache()`), uniemożliwiając serwowanie przestarzałego stanu z 0 skillami po sklonowaniu nowego repozytorium.
+  * Endpoint `GET /api/skills` wspiera parametr wymuszenia `?force=true`, gwarantując natychmiastowe odświeżenie po stronie klienta SPA/WebView po operacjach repozytoriów.
+* **REQ-REPO-05: Rozruch Pierwszego Uruchomienia Domyślnego Repozytorium i Pobieranie Społeczności na Żądanie (First-Run Default Repo Bootstrap & On-Demand Community Repositories)**
+  * Katalog `cloned_repos/` jest bezwzględnie wykluczony z kontroli wersji (`.gitignore`) i nie może być commitowany do repozytorium Git.
+  * Ścieżki w pliku konfiguracyjnym `repositories.json` są w pełni znormalizowane do ścieżek względnych (`cloned_repos/...`), a silnik dynamicznego rozwiązywania (`resolve_repo_path`) mapuje je w pamięci runtime do absolutnych ścieżek w `BASE_DIR / REPOS_DIR`, gwarantując 100% przenośność pomiędzy maszynami deweloperskimi i serwerami.
+  * Przy pierwszym uruchomieniu aplikacji (gdy katalog `cloned_repos/` nie istnieje lub jest pusty), aplikacja automatycznie zakłada folder i asynchronicznie pobiera wyłącznie repozytorium oznaczone jako domyślne (`is_default: True`, tj. `agentic-awesome-skills`). Pobieranie domyślnego repozytorium ma bezwzględny priorytet przed pobieraniem statystyk gwiazdek GitHub API (`fetch_all_repositories_stars`), natychmiast unieważnia pamięć podręczną skilli i wypełnia katalog główny.
+  * Pozostałe repozytoria społeczności figurują w bazie jako zarejestrowane źródła i są pobierane w trybie na żądanie (*on-demand*): w oknie zarządzania repozytoriami prezentowane są z etykietą "Pobierz" (zamiast "Aktualizuj") oraz statusem "Dostępne do pobrania". W przypadku wybrania takiego repozytorium w filtrze widoku głównego, system renderuje interaktywną kartę z przyciskiem "Pobierz repozytorium", umożliwiającym pobranie jednym kliknięciem.
 
 ### 4.4. Profile i Stosy Narzędziowe (Profiles - Stack as Code)
 * **REQ-PROF-01: Deklaratywne Pakiety Narzędzi (Stack as Code)**
@@ -330,6 +357,9 @@ WantedBy=multi-user.target
 | `2.0.5` | 2026-09-13 | IT Architect Team | Rebranding na `AgentsSkillsManager`, telemetria adaptacji AI CLI w konsoli webowej, uniwersalny skrypt wdrożenia na Linux (`run_server.sh`). |
 | `2.1.0` | 2026-09-13 | IT Systems Analyst | Przejście na metodologię **Spec-Driven Development (SDD)**. Utworzenie `LIVE_SPECS.md` jako SSOT projektu, kompletna specyfikacja kontraktów API, modeli danych i procedur operacyjnych. |
 | `2.1.1` | 2026-09-13 | IT Systems Analyst | Wprowadzenie standardu **PKG-UV-01**: Wymuszenie instalacji pakietów Python i zarządzania środowiskami wirtualnymi za pomocą menedżera `uv`. Aktualizacja skryptu `run_server.sh`. |
+| `2.2.0` | 2026-10-01 | Frontend Designer-Engineer | Wdrożenie systemu designu **Industrial SecOps / Cyber-Command** (DFII 13/15). Eliminacja generycznych fioletowych gradientów SaaS na rzecz palety Deep Carbon (`#07090e`), Phosphor Emerald (`#10b981`), Cyber Cyan (`#06b6d4`), typografii Plus Jakarta Sans / Space Grotesk / JetBrains Mono, subpikselowej mikrosiatki punktowej oraz kart z lewą krawędzią telemetryczną. |
+| `2.2.1` | 2026-10-01 | IT Systems Analyst | Rozwiązanie problemu braku wykrywania skilli po sklonowaniu nowego repozytorium (`REQ-REPO-04`). Wprowadzenie natychmiastowej unieważnialności pamięci podręcznej skilli (`invalidate_skills_cache`), wsparcia dla `?force=true` w `/api/skills` oraz automatycznego parsowania tożsamości z YAML frontmatter (`REQ-CAT-06`), w tym poprawnej obsługi repozytoriów z kolekcją w katalogu głównym (np. `Agent-Skills-for-Context-Engineering`). |
+| `2.2.2` | 2026-10-01 | IT Systems Analyst | Implementacja izolacji `cloned_repos/` z Gita, przenośności ścieżek `repositories.json` oraz rozruchu domyślnego repozytorium (`REQ-REPO-05`). Przy pierwszym uruchomieniu w tle pobierane jest wyłącznie domyślne repozytorium (`agentic-awesome-skills`), repozytoria społeczności są dostępne na żądanie (*on-demand*), a w widoku zaimplementowano dedykowaną kartę zachęcającą do pobrania. |
 
 ---
 *Koniec dokumentu specyfikacji LIVE_SPECS.md. Każda kolejna zmiana w kodzie musi być zarejestrowana w powyższym rejestrze.*

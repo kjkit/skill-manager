@@ -39,6 +39,27 @@ def three_way_merge_text(base: str, mine: str, theirs: str) -> str:
 
     return "".join(merged_lines)
 
+def parse_frontmatter_name(content):
+    """
+    Ekstraktuje deklarowaną nazwę skilla ('name:') z nagłówka frontmatter YAML.
+    Standard agentów AI (Google Antigravity, Claude Code) wymaga, aby nazwa skilla
+    była zgodna z atrybutem 'name' w bloku YAML.
+    """
+    if not content or not content.startswith("---"):
+        return None
+    parts = content.split("---", 2)
+    if len(parts) < 3:
+        return None
+    yaml_text = parts[1]
+    for line in yaml_text.split("\n"):
+        stripped = line.strip()
+        if stripped.startswith("name:"):
+            _, *val_parts = stripped.split(":", 1)
+            val = val_parts[0].strip().strip('"').strip("'") if val_parts else ""
+            if val:
+                return val
+    return None
+
 def parse_frontmatter_description(content):
     if not content or not content.startswith("---"):
         return None
@@ -160,16 +181,14 @@ def scan_repo_skills(repo_path, repo_name):
             relative_path = os.path.relpath(skill_dir, repo_path).replace("\\", "/")
             skill_name = os.path.basename(skill_dir)
             
-            if exclusions:
-                parts = [p.lower() for p in relative_path.split("/") if p]
-                if any(ex.lower() in [skill_name.lower()] + parts for ex in exclusions):
-                    continue
-            
             description = ""
             skill_md_path = os.path.join(skill_dir, skill_md_name)
             try:
                 with open(skill_md_path, "r", encoding="utf-8") as f:
                     content = f.read(8192)
+                    fm_name = parse_frontmatter_name(content)
+                    if fm_name:
+                        skill_name = fm_name
                     description = parse_frontmatter_description(content)
                     if not description:
                         lines = [line.strip() for line in content.split("\n") if line.strip() and not line.startswith("#") and not line.startswith("---")]
@@ -178,8 +197,16 @@ def scan_repo_skills(repo_path, repo_name):
             except Exception:
                 description = "No description available."
                 
-            parent_dir = os.path.basename(os.path.dirname(skill_dir))
-            category = parent_dir if parent_dir else "general"
+            if exclusions:
+                parts = [p.lower() for p in relative_path.split("/") if p]
+                if any(ex.lower() in [skill_name.lower()] + parts for ex in exclusions):
+                    continue
+
+            if relative_path in [".", ""]:
+                category = "general"
+            else:
+                parent_dir = os.path.basename(os.path.dirname(skill_dir))
+                category = parent_dir if parent_dir else "general"
             
             skills.append({
                 "id": skill_name,
@@ -589,11 +616,13 @@ def install_skill(name, path, repo_name, targets, project_path=None):
         except Exception as e:
             logger.warning("Background AI adaptation error for %s (%s): %s", skill_name, target_sys, e)
 
+    copy_ignore = shutil.ignore_patterns('.git', '.github', 'node_modules', '__pycache__', 'venv', 'snyk_scan.*', '*.log')
+
     if "gemini" in target_list:
         os.makedirs(os.path.dirname(dest_skills), exist_ok=True)
         if os.path.exists(dest_skills):
             safe_remove(dest_skills)
-        shutil.copytree(src, dest_skills)
+        shutil.copytree(src, dest_skills, ignore=copy_ignore)
 
         # Write embedded .skill-identity.json
         try:
@@ -613,7 +642,7 @@ def install_skill(name, path, repo_name, targets, project_path=None):
         os.makedirs(os.path.dirname(dest_claude), exist_ok=True)
         if os.path.exists(dest_claude):
             safe_remove(dest_claude)
-        shutil.copytree(src, dest_claude)
+        shutil.copytree(src, dest_claude, ignore=copy_ignore)
 
         # Write embedded .skill-identity.json
         try:

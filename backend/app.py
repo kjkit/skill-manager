@@ -44,10 +44,10 @@ from backend.select_folder import pick_folder
 #    typu daemon, gwarantując natychmiastowy czas odpowiedzi serwera przy uruchomieniu (<50ms).
 # ==============================================================================
 
-# Inicjalizacja pobierania gwiazdek oraz synchronizacji repozytoriów w tle
+# Inicjalizacja synchronizacji domyślnego repozytorium oraz gwiazdek w tle
 def _background_startup():
-    fetch_all_repositories_stars()
     auto_sync_repositories_in_background()
+    fetch_all_repositories_stars()
 
 threading.Thread(target=_background_startup, daemon=True).start()
 
@@ -114,8 +114,8 @@ def api_get_diagnostics():
     }
 
 @app.get("/api/skills")
-def api_get_skills():
-    return load_skills()
+def api_get_skills(force: bool = False):
+    return load_skills(force_reload=force)
 
 @app.get("/api/installed")
 def api_get_installed(project_path: str = Query(None)):
@@ -225,8 +225,11 @@ def api_get_repos():
     results = []
     for r in repos:
         repo_data = dict(r)
-        repo_path = r.get("path")
-        if repo_path and os.path.exists(repo_path):
+        repo_path = resolve_repo_path(r.get("name"), r.get("path"))
+        is_downloaded = bool(repo_path and os.path.exists(repo_path) and os.path.isdir(repo_path) and os.listdir(repo_path))
+        repo_data["is_downloaded"] = is_downloaded
+        repo_data["path"] = repo_path
+        if repo_path and is_downloaded:
             scan_json = os.path.join(repo_path, "snyk_scan.json")
             if os.path.exists(scan_json):
                 try:
@@ -297,6 +300,7 @@ def api_post_scan_repository(name: Optional[str] = Query(None)):
 def api_post_add_repository(url: str = Query(...), name: str = Query(None)):
     try:
         new_name = add_repository(url, name)
+        invalidate_skills_cache()
         return {"status": "success", "message": f"Repository '{new_name}' added successfully."}
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
@@ -307,6 +311,7 @@ def api_post_add_repository(url: str = Query(...), name: str = Query(None)):
 def api_post_remove_repository(name: str = Query(...)):
     try:
         remove_repository(name)
+        invalidate_skills_cache()
         return {"status": "success", "message": f"Repository '{name}' removed."}
     except ValueError as e:
         raise HTTPException(status_code=404, detail=str(e))
@@ -318,6 +323,7 @@ def api_post_rename_repository(old_name: str = Query(...), new_name: str = Query
     try:
         from backend.repositories import rename_repository
         rename_repository(old_name, new_name)
+        invalidate_skills_cache()
         return {"status": "success", "message": f"Repository '{old_name}' renamed to '{new_name}'."}
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
@@ -328,6 +334,7 @@ def api_post_rename_repository(old_name: str = Query(...), new_name: str = Query
 def api_post_update_repository(name: str = Query(...)):
     try:
         output_msg = update_repository(name)
+        invalidate_skills_cache()
         return {"status": "success", "message": "Repository updated successfully", "output": output_msg}
     except ValueError as e:
         raise HTTPException(status_code=404, detail=str(e))

@@ -1162,3 +1162,131 @@ category: {category.strip()}
         "paths": created_paths,
         "message": f"Skill '{safe_name}' został pomyślnie utworzony i zarejestrowany."
     }
+
+def resolve_skill_source_dir(
+    name: str,
+    path: Optional[str] = None,
+    repo_name: Optional[str] = None,
+    project_path: Optional[str] = None
+) -> Tuple[str, bool]:
+    """
+    Rozwiązuje ścieżkę do katalogu lub pliku źródłowego skilla.
+    Zwraca krotkę (ścieżka_do_katalogu_lub_pliku, czy_to_pojedynczy_plik).
+    """
+    # 1. Sprawdź, czy 'path' to bezpośrednia ścieżka na dysku
+    if path:
+        norm_p = os.path.abspath(path)
+        if os.path.isdir(norm_p):
+            return (norm_p, False)
+        elif os.path.isfile(norm_p):
+            return (norm_p, True)
+
+    # 2. Jeśli podano repo_name, znajdź w zarejestrowanych repozytoriach
+    repos = get_repositories()
+    if repo_name:
+        for r in repos:
+            if r.get("name") == repo_name and r.get("path"):
+                r_dir = r.get("path")
+                if path:
+                    candidate = os.path.join(r_dir, path)
+                    if os.path.isdir(candidate):
+                        return (candidate, False)
+                    if os.path.isfile(candidate):
+                        return (candidate, True)
+                for sub in [name, os.path.join("skills", name)]:
+                    cand = os.path.join(r_dir, sub)
+                    if os.path.isdir(cand):
+                        return (cand, False)
+                    if os.path.isfile(cand):
+                        return (cand, True)
+
+    # 3. Sprawdź zainstalowane skille
+    installed_paths = get_installed_skill_file_paths(name, path, repo_name, project_path)
+    if installed_paths:
+        fpath = installed_paths[0]
+        skill_d = os.path.dirname(fpath)
+        repo_paths = [r.get("path") for r in repos if r.get("path")]
+        if os.path.isfile(fpath) and skill_d in repo_paths:
+            return (fpath, True)
+        return (skill_d, False)
+
+    # 4. Przeszukaj wszystkie zarejestrowane repozytoria
+    for r in repos:
+        r_dir = r.get("path")
+        if not r_dir or not os.path.exists(r_dir):
+            continue
+        if path:
+            candidate = os.path.join(r_dir, path)
+            if os.path.isdir(candidate):
+                return (candidate, False)
+            if os.path.isfile(candidate):
+                return (candidate, True)
+        for sub in [name, os.path.join("skills", name)]:
+            cand = os.path.join(r_dir, sub)
+            if os.path.isdir(cand):
+                return (cand, False)
+            if os.path.isfile(cand):
+                return (cand, True)
+
+    raise FileNotFoundError(f"Nie znaleziono skilla '{name}'.")
+
+def get_skill_bundle_data(
+    name: str,
+    path: Optional[str] = None,
+    repo_name: Optional[str] = None,
+    project_path: Optional[str] = None
+) -> Dict[str, Any]:
+    """Zwraca kompletną paczkę plików skilla do instalacji bezpośredniej przez przeglądarkę (Web File System Access API)."""
+    import base64
+    source_target, is_single_file = resolve_skill_source_dir(name, path, repo_name, project_path)
+    
+    files = []
+    if is_single_file:
+        content = Path(source_target).read_text(encoding="utf-8", errors="replace")
+        files.append({"path": "SKILL.md", "content": content, "is_binary": False})
+    else:
+        for root, dirs, filenames in os.walk(source_target):
+            dirs[:] = [d for d in dirs if d not in ['.git', '.claude', '.gemini', 'node_modules', 'venv', '__pycache__']]
+            for fname in filenames:
+                full_path = os.path.join(root, fname)
+                rel_path = os.path.relpath(full_path, start=source_target).replace("\\", "/")
+                try:
+                    with open(full_path, "r", encoding="utf-8") as f:
+                        content = f.read()
+                        files.append({"path": rel_path, "content": content, "is_binary": False})
+                except UnicodeDecodeError:
+                    with open(full_path, "rb") as f:
+                        b64_content = base64.b64encode(f.read()).decode("ascii")
+                        files.append({"path": rel_path, "content": b64_content, "is_binary": True})
+
+    return {
+        "name": name,
+        "repo_name": repo_name,
+        "files": files
+    }
+
+def get_skill_zip_bytes(
+    name: str,
+    path: Optional[str] = None,
+    repo_name: Optional[str] = None,
+    project_path: Optional[str] = None
+) -> bytes:
+    """Tworzy archiwum ZIP w pamięci RAM zawierające pełną strukturę katalogów skilla."""
+    import io
+    import zipfile
+    source_target, is_single_file = resolve_skill_source_dir(name, path, repo_name, project_path)
+    
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
+        if is_single_file:
+            zf.write(source_target, arcname=f"{name}/SKILL.md")
+        else:
+            for root, dirs, filenames in os.walk(source_target):
+                dirs[:] = [d for d in dirs if d not in ['.git', '.claude', '.gemini', 'node_modules', 'venv', '__pycache__']]
+                for fname in filenames:
+                    full_path = os.path.join(root, fname)
+                    rel_path = os.path.relpath(full_path, start=source_target)
+                    zf.write(full_path, arcname=f"{name}/{rel_path}")
+    buf.seek(0)
+    return buf.getvalue()
+

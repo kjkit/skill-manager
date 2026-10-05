@@ -7,7 +7,7 @@ import logging
 import threading
 import uvicorn
 from fastapi import FastAPI, Query, HTTPException
-from fastapi.responses import FileResponse, HTMLResponse
+from fastapi.responses import FileResponse, HTMLResponse, Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 
@@ -25,6 +25,7 @@ from backend.repositories import (
 from backend.skills import (
     load_skills, get_installed_skills, install_skill, uninstall_skill,
     get_installed_metadata, read_installed_skill_content, save_installed_skill_content,
+    get_skill_bundle_data, get_skill_zip_bytes,
     invalidate_skills_cache
 )
 from backend.select_folder import pick_folder
@@ -383,6 +384,42 @@ def api_save_skill_content(req: SkillSaveRequest):
     try:
         res = save_installed_skill_content(req.name, req.content, req.path, req.repo_name, req.project_path)
         return res
+    except FileNotFoundError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+@app.get("/api/skills/bundle")
+def api_get_skill_bundle(
+    name: str = Query(...),
+    path: Optional[str] = Query(None),
+    repo_name: Optional[str] = Query(None),
+    project_path: Optional[str] = Query(None)
+):
+    """Zwraca spakowaną listę plików skilla z ich zawartością dla instalacji po stronie klienta (Web File System Access API)."""
+    try:
+        data = get_skill_bundle_data(name, path, repo_name, project_path)
+        return data
+    except FileNotFoundError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+@app.get("/api/skills/download-zip")
+def api_download_skill_zip(
+    name: str = Query(...),
+    path: Optional[str] = Query(None),
+    repo_name: Optional[str] = Query(None),
+    project_path: Optional[str] = Query(None)
+):
+    """Pobiera archiwum ZIP skilla bezpośrednio w przeglądarce."""
+    try:
+        zip_bytes = get_skill_zip_bytes(name, path, repo_name, project_path)
+        return Response(
+            content=zip_bytes,
+            media_type="application/zip",
+            headers={"Content-Disposition": f'attachment; filename="{name}.zip"'}
+        )
     except FileNotFoundError as e:
         raise HTTPException(status_code=404, detail=str(e))
     except Exception as e:

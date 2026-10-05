@@ -5,7 +5,7 @@
 # System: AgentsSkillsManager
 # Status: PRODUCTION-READY / LIVING SPECIFICATION
 # Ostatnia Aktualizacja: 2026-10-05
-# Wersja Specyfikacji: 2.2.3
+# Wersja Specyfikacji: 2.2.4
 # Rola: Główna Specyfikacja Architektoniczna, Funkcjonalna i Operacyjna
 # ==============================================================================
 
@@ -221,6 +221,20 @@ graph TD
   * Dynamiczne wykrywanie dysków logicznych (Windows `C:\`, `D:\` vs Linux `/`).
   * Ochrona przed Path Traversal (CWE-22) i ukrywanie zastrzeżonych folderów systemowych OS.
 
+### 4.7. Bezpośrednia Obsługa Lokalnych Projektów Klienta w Zdalnym Dostępie (REQ-CLI-FS-01)
+* **Geneza problemu**: W przypadku uruchomienia backendu `AgentsSkillsManager` na zdalnym serwerze (np. Raspberry Pi, serwer Linux w sieci LAN lub chmurze), użytkownik łączący się przez przeglądarkę ze swojego komputera PC widział jedynie strukturę plików serwera, a instalacje trafiały do systemu plików serwera zamiast na jego stację roboczą.
+* **Architektura rozwiązania (Hybrid Client File System & ZIP Export)**:
+  1. **Web File System Access API (`window.showDirectoryPicker`)**:
+     * Gdy aplikacja jest otwarta w nowoczesnej przeglądarce (Chrome, Edge, Brave, Opera), użytkownik może wybrać lokalny folder ze swojego dysku PC.
+     * Uchwyt katalogu (`FileSystemDirectoryHandle`) jest persistowany w przeglądarkowej bazie IndexedDB (`catalog_fs_db`), co zapewnia trwałość wyboru projektu pomiędzy odświeżeniami strony bez konieczności ponownego wskazywania folderu.
+     * Status projektu sygnalizowany jest dedykowanym cyjanowym indykatorem: `💻 Mój PC: <nazwa_folderu>`.
+  2. **Endpointy Dystrybucyjne Backendu**:
+     * `GET /api/skills/bundle?name=...&path=...&repo_name=...`: Zwraca kompletną strukturę plików skilla w formacie JSON (pliki tekstowe w UTF-8, pliki binarne zakodowane w base64), umożliwiając klientowi zapis bezpośrednio do lokalnego folderu `.agents/skills` lub `.claude/skills` za pośrednictwem strumieni `FileSystemWritableFileStream`.
+     * `GET /api/skills/download-zip?name=...&path=...&repo_name=...`: Generuje archiwum `.zip` w pamięci RAM i przesyła je jako plik do pobrania. Dostępny z poziomu każdej karty skilla w katalogu (`📦 ZIP`), zapewniając 100% użyteczności nawet w środowiskach nieobsługujących File System Access API (Firefox, Safari, połączenia HTTP bez flag bezpieczeństwa).
+  3. **Lokalny skan i zarządzanie cyklem życia**:
+     * Funkcja `scanClientProjectSkills(dirHandle)` asynchronicznie bada podkatalogi `.agents/skills` oraz `.claude/skills` na dysku klienta, automatycznie synchronizując statusy instalacji w katalogu (`P🟢`).
+     * Instalacja (`installSkillToClientProject`) i deinstalacja (`uninstallSkillFromClientProject`) operują bezpośrednio na lokalnym dysku użytkownika bez obciążania serwera.
+
 ---
 
 ## 5. SPECYFIKACJA KONTRAKTÓW API (REST API CONTRACTS)
@@ -231,6 +245,8 @@ graph TD
 | `GET` | `/api/diagnostics` | brak | 200 | Diagnostyka systemu, liczba skilli, uptime, CLI engine |
 | `GET` | `/api/sync-status` | brak | 200 | Stan synchronizacji repozytoriów w tle (postęp, obecne repo) |
 | `GET` | `/api/skills` | brak | 200 | Pełna lista dostępnych skilli ze wszystkich repozytoriów |
+| `GET` | `/api/skills/bundle` | `name`, `path`, `repo_name`, `project_path` | 200, 404, 500 | Paczka JSON wszystkich plików skilla (Base64 dla binariów) dla Web FS Access API |
+| `GET` | `/api/skills/download-zip` | `name`, `path`, `repo_name`, `project_path` | 200, 404, 500 | Pobranie skilla jako spakowane archiwum `.zip` |
 | `GET` | `/api/installed` | `project_path` (opcjonalny) | 200 | Lista zainstalowanych skilli i unikalnych kluczy (Global + Project) |
 | `GET` | `/api/installed-meta` | `project_path` (opcjonalny) | 200 | Metadane wersji, autorów i flag dostosowania skilli |
 | `POST` | `/api/install` | `name`, `path`, `repo_name`, `targets`, `project_path` | 200, 404, 500 | Instalacja skilla z adaptacją AI w tle |
@@ -367,6 +383,7 @@ WantedBy=multi-user.target
 | `2.2.1` | 2026-10-01 | IT Systems Analyst | Rozwiązanie problemu braku wykrywania skilli po sklonowaniu nowego repozytorium (`REQ-REPO-04`). Wprowadzenie natychmiastowej unieważnialności pamięci podręcznej skilli (`invalidate_skills_cache`), wsparcia dla `?force=true` w `/api/skills` oraz automatycznego parsowania tożsamości z YAML frontmatter (`REQ-CAT-06`), w tym poprawnej obsługi repozytoriów z kolekcją w katalogu głównym (np. `Agent-Skills-for-Context-Engineering`). |
 | `2.2.2` | 2026-10-01 | IT Systems Analyst | Implementacja izolacji `cloned_repos/` z Gita, przenośności ścieżek `repositories.json` oraz rozruchu domyślnego repozytorium (`REQ-REPO-05`). Przy pierwszym uruchomieniu w tle pobierane jest wyłącznie domyślne repozytorium (`agentic-awesome-skills`), repozytoria społeczności są dostępne na żądanie (*on-demand*), a w widoku zaimplementowano dedykowaną kartę zachęcającą do pobrania. |
 | `2.2.3` | 2026-10-05 | IT Systems Analyst | Implementacja REQ-REPO-06: Rozszerzenie reguł wykluczeń o `attack-chain`, `evasion-cheatsheet` (EDR bypass) oraz `jev-vercel-sandbox` (payloady sandboxa w davila7), eliminujące blokady Windows Defender (WinError 225) oraz błędy statusu gita za pomocą masek wielopoziomowych sparse-checkout. Naprawa brakującego importu `resolve_repo_path` w `app.py`. |
+| `2.2.4` | 2026-10-05 | IT Systems Analyst & Qwen2 | Implementacja REQ-CLI-FS-01: Obsługa instalacji i zarządzania skillami w lokalnym projekcie klienta (PC) przy pracy ze zdalnym serwerem przez Web File System Access API (`window.showDirectoryPicker`), trwałym uchwytem IndexedDB (`catalog_fs_db`), endpointem paczek `/api/skills/bundle` oraz przyciskiem eksportu archiwów `.zip` (`/api/skills/download-zip`) na każdej karcie skilla. |
 
 ---
 *Koniec dokumentu specyfikacji LIVE_SPECS.md. Każda kolejna zmiana w kodzie musi być zarejestrowana w powyższym rejestrze.*

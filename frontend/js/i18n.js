@@ -103,6 +103,8 @@ const TRANSLATIONS = {
         // Skill Card Actions & Badges
         "card.explore": "Eksploruj",
         "card.explore.title": "Eksploruj katalog ze skillem",
+        "card.download_zip": "ZIP",
+        "card.download_zip_title": "Pobierz archiwum ZIP ze skillem na swój komputer",
         "card.edit": "Edytuj",
         "card.edit.title": "Edytuj instrukcję SKILL.md",
         "card.update": "Aktualizuj",
@@ -385,6 +387,8 @@ const TRANSLATIONS = {
         // Skill Card Actions & Badges
         "card.explore": "Explore",
         "card.explore.title": "Explore directory with skill",
+        "card.download_zip": "ZIP",
+        "card.download_zip_title": "Download skill ZIP archive to your computer",
         "card.edit": "Edit",
         "card.edit.title": "Edit SKILL.md instruction",
         "card.update": "Update",

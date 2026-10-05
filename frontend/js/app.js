@@ -51,6 +51,153 @@ let skillsByUniqueKey = {};                     // Indeks asocjacyjny O(1) po kl
 let isSkillEditorDirty = false;                 // Flaga niespójności edytora SKILL.md (ochrona przed utratą zmian)
 let allRepositories = [];                       // Zarejestrowane źródła repozytoriów z metadanymi gwiazdek
 
+// Web File System Access API (Client-side project context on user's machine)
+let clientProjectDirHandle = null;              // Uchwyt do lokalnego katalogu na PC klienta (Web File System Access API)
+let installedClientProjectSkills = new Set();   // Nazwy skilli zainstalowanych w lokalnym katalogu klienta
+let isClientSideProject = false;                // Czy aktywny kontekst projektowy jest obsługiwany przez przeglądarkę
+
+const FS_DB_NAME = 'AgentsSkillsManagerDB';
+const FS_STORE_NAME = 'dirHandles';
+
+function openFSDatabase() {
+    return new Promise((resolve, reject) => {
+        const req = indexedDB.open(FS_DB_NAME, 1);
+        req.onupgradeneeded = (e) => {
+            const db = e.target.result;
+            if (!db.objectStoreNames.contains(FS_STORE_NAME)) {
+                db.createObjectStore(FS_STORE_NAME);
+            }
+        };
+        req.onsuccess = (e) => resolve(e.target.result);
+        req.onerror = (e) => reject(e.target.error);
+    });
+}
+
+async function saveDirHandle(handle) {
+    try {
+        const db = await openFSDatabase();
+        const tx = db.transaction(FS_STORE_NAME, 'readwrite');
+        tx.objectStore(FS_STORE_NAME).put(handle, 'savedDirHandle');
+    } catch (e) {
+        console.warn("Nie udało się zapisać uchwytu katalogu w IndexedDB:", e);
+    }
+}
+
+async function getSavedDirHandle() {
+    try {
+        const db = await openFSDatabase();
+        const tx = db.transaction(FS_STORE_NAME, 'readonly');
+        const req = tx.objectStore(FS_STORE_NAME).get('savedDirHandle');
+        return new Promise((resolve) => {
+            req.onsuccess = () => resolve(req.result || null);
+            req.onerror = () => resolve(null);
+        });
+    } catch (e) {
+        return null;
+    }
+}
+
+async function clearSavedDirHandle() {
+    try {
+        const db = await openFSDatabase();
+        const tx = db.transaction(FS_STORE_NAME, 'readwrite');
+        tx.objectStore(FS_STORE_NAME).delete('savedDirHandle');
+    } catch (e) {}
+}
+
+async function scanClientProjectSkills(dirHandle) {
+    installedClientProjectSkills.clear();
+    if (!dirHandle) return;
+    for (const topName of ['.agents', '.claude']) {
+        try {
+            const topDir = await dirHandle.getDirectoryHandle(topName);
+            const skillsDir = await topDir.getDirectoryHandle('skills');
+            for await (const entry of skillsDir.values()) {
+                if (entry.kind === 'directory') {
+                    installedClientProjectSkills.add(entry.name);
+                }
+            }
+        } catch (e) {}
+    }
+}
+
+async function installSkillToClientProject(dirHandle, name, path, repo_name, targetSystem) {
+    if (!dirHandle) throw new Error("Brak wybranego katalogu na komputerze klienta.");
+    const url = `/api/skills/bundle?name=${encodeURIComponent(name)}&path=${encodeURIComponent(path || '')}&repo_name=${encodeURIComponent(repo_name || '')}`;
+    const res = await fetch(url);
+    if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        throw new Error(err.detail || `HTTP ${res.status}`);
+    }
+    const bundle = await res.json();
+    const topFolders = (targetSystem === 'gemini') ? ['.agents'] : (targetSystem === 'claude' ? ['.claude'] : ['.agents', '.claude']);
+    
+    for (const topName of topFolders) {
+        const topDir = await dirHandle.getDirectoryHandle(topName, { create: true });
+        const skillsDir = await topDir.getDirectoryHandle('skills', { create: true });
+        const skillDir = await skillsDir.getDirectoryHandle(name, { create: true });
+        
+        for (const file of bundle.files) {
+            const parts = file.path.split('/');
+            let current = skillDir;
+            for (let i = 0; i < parts.length - 1; i++) {
+                current = await current.getDirectoryHandle(parts[i], { create: true });
+            }
+            const fileHandle = await current.getFileHandle(parts[parts.length - 1], { create: true });
+            const writable = await fileHandle.createWritable();
+            if (file.is_binary) {
+                const binStr = atob(file.content);
+                const bytes = new Uint8Array(binStr.length);
+                for (let i = 0; i < binStr.length; i++) {
+                    bytes[i] = binStr.charCodeAt(i);
+                }
+                await writable.write(bytes);
+            } else {
+                await writable.write(file.content);
+            }
+            await writable.close();
+        }
+    }
+    installedClientProjectSkills.add(name);
+}
+
+async function uninstallSkillFromClientProject(dirHandle, name, targetSystem) {
+    if (!dirHandle) throw new Error("Brak wybranego katalogu na komputerze klienta.");
+    const topFolders = (targetSystem === 'gemini') ? ['.agents'] : (targetSystem === 'claude' ? ['.claude'] : ['.agents', '.claude']);
+    for (const topName of topFolders) {
+        try {
+            const topDir = await dirHandle.getDirectoryHandle(topName);
+            const skillsDir = await topDir.getDirectoryHandle('skills');
+            await skillsDir.removeEntry(name, { recursive: true });
+        } catch (e) {}
+    }
+    installedClientProjectSkills.delete(name);
+}
+
+async function pickClientProjectFolder() {
+    try {
+        const dirHandle = await window.showDirectoryPicker({ mode: 'readwrite' });
+        clientProjectDirHandle = dirHandle;
+        isClientSideProject = true;
+        projectPath = `[Lokalny PC] ${dirHandle.name}`;
+        localStorage.setItem('catalog_projectPath', projectPath);
+        localStorage.setItem('catalog_isClientProject', 'true');
+        await saveDirHandle(dirHandle);
+        await scanClientProjectSkills(dirHandle);
+        init();
+        const isEn = typeof getCurrentLanguage === 'function' && getCurrentLanguage() === 'en';
+        await showCustomAlert(
+            t('dialog.info_title'),
+            isEn ? `Active local client project: ${dirHandle.name}` : `Aktywny projekt lokalny na Twoim komputerze: ${dirHandle.name}`,
+            "success"
+        );
+    } catch (err) {
+        if (err.name !== 'AbortError') {
+            await showCustomAlert(t('dialog.error_title'), err.message, "error");
+        }
+    }
+}
+
 // ==============================================================================
 // MODUŁ BEZPIECZEŃSTWA PREZENTACJI I FORMATOWANIA METRYK (REQ-SEC-XSS & REQ-UI-FMT)
 //
@@ -143,12 +290,20 @@ function getSkillInstallStatus(s) {
     const uniqueKey = `${s.repo_name}:${s.path}`;
 
     // Precyzyjne dopasowanie unikalnego klucza (repozytorium + ścieżka)
-    const isGlobalGemini = installedGeminiKeys.has(uniqueKey);
-    const isProjGemini = installedGeminiProjectKeys.has(uniqueKey);
-    const isInstalledGemini = isGlobalGemini || isProjGemini;
+    let isGlobalGemini = installedGeminiKeys.has(uniqueKey);
+    let isProjGemini = installedGeminiProjectKeys.has(uniqueKey);
 
-    const isGlobalClaude = installedClaudeKeys.has(uniqueKey);
-    const isProjClaude = installedClaudeProjectKeys.has(uniqueKey);
+    let isGlobalClaude = installedClaudeKeys.has(uniqueKey);
+    let isProjClaude = installedClaudeProjectKeys.has(uniqueKey);
+
+    if (isClientSideProject && clientProjectDirHandle) {
+        if (installedClientProjectSkills.has(s.name)) {
+            if (activeSystem === 'gemini') isProjGemini = true;
+            else isProjClaude = true;
+        }
+    }
+
+    const isInstalledGemini = isGlobalGemini || isProjGemini;
     const isInstalledClaude = isGlobalClaude || isProjClaude;
 
     const isInstalled = activeSystem === 'gemini' ? isInstalledGemini : isInstalledClaude;
@@ -712,15 +867,35 @@ async function checkSyncStatus() {
 async function init(forceSkillsReload = false) {
     try {
         projectPath = localStorage.getItem('catalog_projectPath') || '';
+        const isClient = localStorage.getItem('catalog_isClientProject') === 'true';
+        if (isClient) {
+            isClientSideProject = true;
+            if (!clientProjectDirHandle) {
+                clientProjectDirHandle = await getSavedDirHandle();
+            }
+            if (clientProjectDirHandle) {
+                try {
+                    const perm = await clientProjectDirHandle.queryPermission({ mode: 'readwrite' });
+                    if (perm === 'granted') {
+                        await scanClientProjectSkills(clientProjectDirHandle);
+                    }
+                } catch (e) {
+                    console.warn("Nie można automatycznie odczytać uprawnień folderu klienta:", e);
+                }
+            }
+        } else {
+            isClientSideProject = false;
+        }
+
         const projectInput = document.getElementById('project-path-input');
         if (projectInput) {
             projectInput.value = projectPath;
         }
 
-        const installedUrl = projectPath ? `/api/installed?project_path=${encodeURIComponent(projectPath)}` : '/api/installed';
+        const installedUrl = (!isClientSideProject && projectPath) ? `/api/installed?project_path=${encodeURIComponent(projectPath)}` : '/api/installed';
 
         // Parallel fetch
-        const metaUrl = projectPath ? `/api/installed-meta?project_path=${encodeURIComponent(projectPath)}` : '/api/installed-meta';
+        const metaUrl = (!isClientSideProject && projectPath) ? `/api/installed-meta?project_path=${encodeURIComponent(projectPath)}` : '/api/installed-meta';
         const skillsUrl = forceSkillsReload ? '/api/skills?force=true' : '/api/skills';
         const [skillsRes, installedRes, metaRes] = await Promise.all([
             fetch(skillsUrl),
@@ -756,7 +931,12 @@ async function init(forceSkillsReload = false) {
             clearBtn.style.display = projectPath ? 'inline-flex' : 'none';
         }
         if (dot && text) {
-            if (projectPath) {
+            if (isClientSideProject && clientProjectDirHandle) {
+                dot.style.backgroundColor = '#06b6d4'; // Cyan for local client PC
+                text.textContent = `💻 Mój PC: ${clientProjectDirHandle.name}`;
+                text.style.color = '#06b6d4';
+                text.title = `Lokalny folder na Twoim komputerze: ${clientProjectDirHandle.name}`;
+            } else if (projectPath) {
                 dot.style.backgroundColor = '#10b981'; // green
                 text.textContent = `Projekt: ${projectPath.split(/[\\/]/).pop()}`;
                 text.style.color = '#10b981';
@@ -1216,6 +1396,12 @@ function createSkillCardElement(s) {
         </span>
     ` : '';
 
+    const zipDownloadHtml = `
+        <a href="/api/skills/download-zip?name=${encodeURIComponent(s.name)}&path=${encodeURIComponent(s.path)}&repo_name=${encodeURIComponent(s.repo_name)}" class="download-zip-btn" title="${t('card.download_zip_title')}" download>
+            ${t('card.download_zip')}
+        </a>
+    `;
+
     const safeName = escapeHtml(s.name);
     const safeDesc = escapeHtml(s.description);
     const safeRepo = escapeHtml(s.repo_name || 'community');
@@ -1286,7 +1472,10 @@ function createSkillCardElement(s) {
                 <span class="skill-source" title="${t('card.source_repo', { repo: safeRepo })}">
                     📁 ${safeRepo}
                 </span>
-                ${starsBadgeHtml}
+                <div style="display: inline-flex; gap: 6px; align-items: center;">
+                    ${zipDownloadHtml}
+                    ${starsBadgeHtml}
+                </div>
             </div>
             <!-- Linia 2 (niżej): Miejsce instalacji (wskaźniki systemowe) -->
             <div class="skill-location-row">
@@ -1729,6 +1918,24 @@ async function handleSkillAction(name, path, repo_name, btn, action, targetLocat
         }
         
         btn.textContent = t('card.uninstalling');
+        if (isClientSideProject && clientProjectDirHandle && (targetProjPath === projectPath || (isProj && !isGlobal))) {
+            try {
+                await uninstallSkillFromClientProject(clientProjectDirHandle, name, activeSystem);
+                btn.className = 'action-btn success';
+                btn.textContent = t('card.removed');
+                await showCustomAlert(t('dialog.success_title'), t('toast.skill_uninstalled', { name }), 'success');
+                init();
+            } catch (err) {
+                btn.className = 'action-btn error';
+                btn.textContent = t('card.error');
+                await showCustomAlert(t('dialog.error_title'), err.message, 'error');
+                setTimeout(() => {
+                    renderSkills();
+                }, 3000);
+            }
+            return;
+        }
+
         try {
             let url = `/api/uninstall?name=${encodeURIComponent(name)}&path=${encodeURIComponent(path)}&repo_name=${encodeURIComponent(repo_name)}&targets=${activeSystem}`;
             if (targetProjPath) {
@@ -1791,6 +1998,25 @@ async function handleSkillAction(name, path, repo_name, btn, action, targetLocat
         }
 
         btn.textContent = btn.classList.contains('update-btn') ? t('card.updating') : t('card.installing');
+        if (isClientSideProject && clientProjectDirHandle && targetProjPath === projectPath) {
+            try {
+                await installSkillToClientProject(clientProjectDirHandle, name, path, repo_name, activeSystem);
+                btn.className = 'action-btn success';
+                btn.textContent = btn.classList.contains('update-btn') ? t('card.updated') : t('card.installed');
+                init();
+                const locStr = `Mój PC (${clientProjectDirHandle.name})`;
+                await showCustomAlert(t('dialog.success_title'), t('toast.skill_installed', { name, location: locStr }), 'success');
+            } catch (err) {
+                btn.className = 'action-btn error';
+                btn.textContent = t('card.error');
+                await showCustomAlert(t('dialog.error_title'), err.message, 'error');
+                setTimeout(() => {
+                    renderSkills();
+                }, 3000);
+            }
+            return;
+        }
+
         try {
             let url = `/api/install?name=${encodeURIComponent(name)}&path=${encodeURIComponent(path)}&repo_name=${encodeURIComponent(repo_name)}&targets=${activeSystem}`;
             if (targetProjPath) {
@@ -2687,6 +2913,24 @@ function closeFolderPickerModal() {
 }
 
 async function browseProjectFolder() {
+    if ('showDirectoryPicker' in window) {
+        const isEn = typeof getCurrentLanguage === 'function' && getCurrentLanguage() === 'en';
+        const title = isEn ? 'Select Project Location' : 'Wybór lokalizacji projektu';
+        const msg = isEn
+            ? 'Where is your project located?\n\n• Local PC: choose a folder on your computer to install skills directly to your machine.\n• Remote Server: browse filesystem on the server.'
+            : 'Gdzie znajduje się Twój projekt roboczy?\n\n• Mój komputer: wybierz folder na swoim dysku (Direct FS API).\n• Zdalny serwer: przeglądaj system plików serwera.';
+        const chooseLocal = await showCustomConfirm(
+            title,
+            msg,
+            isEn ? '💻 My Computer (Local PC)' : '💻 Mój komputer (Lokalny PC)',
+            isEn ? '🖥️ Remote Server' : '🖥️ Zdalny serwer'
+        );
+        if (chooseLocal) {
+            await pickClientProjectFolder();
+            return;
+        }
+    }
+
     const modal = document.getElementById('folder-picker-modal');
     if (!modal) return;
     
@@ -2694,7 +2938,7 @@ async function browseProjectFolder() {
     updateBodyScrollLock();
     
     // Rozpocznij od aktualnej ścieżki projektu lub domyślnej C:\Projekty
-    const initialPath = projectPath || 'C:\\Projekty';
+    const initialPath = (!isClientSideProject && projectPath) ? projectPath : 'C:\\Projekty';
     await loadFolderPickerPath(initialPath);
 }
 
@@ -2890,9 +3134,18 @@ async function setProjectPathManual(path) {
 
 async function clearProjectPath() {
     projectPath = '';
+    isClientSideProject = false;
+    clientProjectDirHandle = null;
+    installedClientProjectSkills.clear();
     const input = document.getElementById('project-path-input');
     if (input) input.value = '';
     localStorage.removeItem('catalog_projectPath');
+    localStorage.removeItem('catalog_isClientProject');
+    try {
+        await clearSavedDirHandle();
+    } catch (e) {
+        console.warn("Błąd czyszczenia zapisanego folderu w IndexedDB:", e);
+    }
     await showCustomAlert(t('dialog.info_title'), t('dialog.project_cleared'), "info");
     init();
 }

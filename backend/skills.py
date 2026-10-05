@@ -1,3 +1,4 @@
+from __future__ import annotations
 import os
 import json
 import shutil
@@ -783,7 +784,7 @@ def uninstall_skill(name, targets, project_path=None, path=None, repo_name=None)
             except Exception as e:
                 logger.warning("Błąd aktualizacji metadanych podczas deinstalacji %s w %s: %s", name, m_path, e)
 
-def run_skill_metadata_migration(project_path: str | None = None) -> dict:
+def run_skill_metadata_migration(project_path: Optional[str] = None) -> Dict[str, Any]:
     all_known_skills = load_skills()
     skill_lookup_by_name = {}
     for s in all_known_skills:
@@ -912,7 +913,7 @@ def run_skill_metadata_migration(project_path: str | None = None) -> dict:
                 pass
     return meta
 
-def get_installed_metadata(project_path: str | None = None) -> dict:
+def get_installed_metadata(project_path: Optional[str] = None) -> Dict[str, Any]:
     meta = {}
     paths_to_check = [
         os.path.join(CLI_PATH, "installed_metadata.json")
@@ -1025,10 +1026,10 @@ def get_installed_skill_file_paths(name, path=None, repo_name=None, project_path
 
 def read_installed_skill_content(
     name: str, 
-    path: str | None = None, 
-    repo_name: str | None = None, 
-    project_path: str | None = None
-) -> dict:
+    path: Optional[str] = None, 
+    repo_name: Optional[str] = None, 
+    project_path: Optional[str] = None
+) -> Dict[str, Any]:
     paths = get_installed_skill_file_paths(name, path, repo_name, project_path)
     if not paths:
         raise FileNotFoundError(f"Nie znaleziono pliku SKILL.md dla skilla '{name}'.")
@@ -1046,10 +1047,10 @@ def read_installed_skill_content(
 def save_installed_skill_content(
     name: str, 
     content: str, 
-    path: str | None = None, 
-    repo_name: str | None = None, 
-    project_path: str | None = None
-) -> dict:
+    path: Optional[str] = None, 
+    repo_name: Optional[str] = None, 
+    project_path: Optional[str] = None
+) -> Dict[str, Any]:
     paths = get_installed_skill_file_paths(name, path, repo_name, project_path)
     if not paths:
         raise FileNotFoundError(f"Nie znaleziono pliku SKILL.md dla skilla '{name}'.")

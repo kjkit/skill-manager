@@ -1,3 +1,4 @@
+from __future__ import annotations
 import os
 import sys
 import json
@@ -9,6 +10,7 @@ import zipfile
 import io
 import shutil
 import logging
+from typing import List, Dict, Optional, Union, Tuple, Any
 from backend.config import (
     BASE_DIR, REPO_PATH, REPOS_CONFIG_PATH, REPOS_DIR, 
     VERSIONS_CACHE_PATH, STARS_CACHE_PATH, CREATE_NO_WINDOW, safe_remove
@@ -16,7 +18,7 @@ from backend.config import (
 
 logger = logging.getLogger(__name__)
 
-def get_github_repo_stars(owner: str, repo: str) -> int | None:
+def get_github_repo_stars(owner: str, repo: str) -> Optional[int]:
     """Pobiera liczbę gwiazdek repozytorium z GitHub API z obsługą Rate Limit."""
     if not owner or not repo:
         return None
@@ -156,7 +158,7 @@ REPO_EXCLUDED_PATTERNS = {
     "davila7": ["jev-vercel-sandbox"],
 }
 
-def get_repo_exclusions(url_or_name: str) -> list[str]:
+def get_repo_exclusions(url_or_name: str) -> List[str]:
     """
     Identyfikator reguł wykluczeń na podstawie metadanych repozytorium.
     
@@ -271,7 +273,7 @@ def apply_repo_exclusions_if_needed(repo_path: str, url_or_name: str):
                     except Exception as e:
                         logger.warning(f"Nie udało się usunąć wykluczonego pliku {target_file}: {e}")
 
-def clone_repository_with_exclusions(url: str, repo_dest: str, exclusions: list[str] = None) -> bool:
+def clone_repository_with_exclusions(url: str, repo_dest: str, exclusions: Optional[List[str]] = None) -> bool:
     """
     Wykonuje bezpieczne klonowanie repozytorium z filtrowaniem obiektów Git.
     

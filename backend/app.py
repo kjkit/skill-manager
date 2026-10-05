@@ -1,3 +1,4 @@
+from __future__ import annotations
 import os
 import datetime
 import json
@@ -13,7 +14,7 @@ from fastapi.staticfiles import StaticFiles
 logger = logging.getLogger(__name__)
 
 from pydantic import BaseModel
-from typing import Optional
+from typing import Optional, List, Dict, Any, Union
 
 from backend.config import BASE_DIR, REPO_PATH, CLI_PATH, FRONTEND_DIR, CREATE_NO_WINDOW
 from backend.repositories import (
@@ -568,7 +569,7 @@ from backend.profiles import load_profiles, create_profile, delete_profile, inst
 class CreateProfileRequest(BaseModel):
     name: str
     description: str
-    skills: list[str]
+    skills: List[str]
 
 class InstallProfileRequest(BaseModel):
     profile_id: str

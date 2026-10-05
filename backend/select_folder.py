@@ -1,8 +1,10 @@
+from __future__ import annotations
 import sys
 import os
 import subprocess
+from typing import Optional
 
-def pick_folder() -> str | None:
+def pick_folder() -> Optional[str]:
     """Otwiera natywne okno wyboru folderu w systemie."""
     # 1. Natywne okno pywebview (dla aplikacji desktopowej)
     try:

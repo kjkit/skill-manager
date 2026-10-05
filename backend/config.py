@@ -1,9 +1,11 @@
+from __future__ import annotations
 import os
 import shutil
 import stat
 import sys
 import subprocess
 from pathlib import Path
+from typing import List, Union
 
 CREATE_NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000) if sys.platform == "win32" else 0
 
@@ -75,13 +77,13 @@ def get_high_level_group(cat: str) -> str:
     else:
         return "Inne / Nieskategoryzowane"
 
-def get_skill_categories(cat: str, name: str = "", desc: str = "") -> list[str]:
+def get_skill_categories(cat: str, name: str = "", desc: str = "") -> List[str]:
     """Returns a list of category labels for a skill based on its category, name, and description."""
     text = f"{cat} {name} {desc}".lower()
     matched = [label for label, keywords in CATEGORY_MAP.items() if any(kw in text for kw in keywords)]
     return matched if matched else ["Inne / Nieskategoryzowane"]
 
-def safe_remove(path: str | Path) -> None:
+def safe_remove(path: Union[str, Path]) -> None:
     p = Path(path)
     if not p.exists():
         return

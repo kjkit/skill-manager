@@ -21,9 +21,12 @@ class TestRepoExclusions(unittest.TestCase):
         name = "agentic-awesome-skills"
         other = "https://github.com/anthropics/skills.git"
 
-        self.assertEqual(get_repo_exclusions(url1), ["pentest-tools"])
-        self.assertEqual(get_repo_exclusions(url2), ["pentest-tools"])
-        self.assertEqual(get_repo_exclusions(name), ["pentest-tools"])
+        expected_aas = ["pentest-tools", "attack-chain", "evasion-cheatsheet"]
+        self.assertEqual(get_repo_exclusions(url1), expected_aas)
+        self.assertEqual(get_repo_exclusions(url2), expected_aas)
+        self.assertEqual(get_repo_exclusions(name), expected_aas)
+        self.assertEqual(get_repo_exclusions("https://github.com/davila7/claude-code-templates.git"), ["jev-vercel-sandbox"])
+        self.assertEqual(get_repo_exclusions("davila7-skills"), ["jev-vercel-sandbox"])
         self.assertEqual(get_repo_exclusions(other), [])
 
     def test_scan_repo_skills_filters_exclusions(self):
@@ -32,13 +35,14 @@ class TestRepoExclusions(unittest.TestCase):
             skills_dir = os.path.join(tmpdir, "skills")
             os.makedirs(skills_dir, exist_ok=True)
 
-            # Create skills_index.json containing both a safe skill and pentest-tools
+            # Create skills_index.json containing safe skill, pentest-tools, and attack-chain
             index_path = os.path.join(tmpdir, "skills_index.json")
             with open(index_path, "w", encoding="utf-8") as f:
                 json.dump([
                     {"name": "safe-skill", "path": "skills/safe-skill"},
                     {"name": "pentest-tools", "path": "skills/pentest-tools"},
-                    {"name": "sub-tool", "path": "skills/pentest-tools/sub"}
+                    {"name": "sub-tool", "path": "skills/pentest-tools/sub"},
+                    {"name": "attack-chain", "path": "skills/attack-chain"}
                 ], f)
 
             scanned = scan_repo_skills(tmpdir, repo_name)
@@ -46,10 +50,16 @@ class TestRepoExclusions(unittest.TestCase):
             self.assertIn("safe-skill", names)
             self.assertNotIn("pentest-tools", names)
             self.assertNotIn("sub-tool", names)
+            self.assertNotIn("attack-chain", names)
 
     def test_install_skill_blocks_pentest_tools(self):
         with self.assertRaises(ValueError) as ctx:
             install_skill("pentest-tools", "skills/pentest-tools", "agentic-awesome-skills", "gemini")
+        self.assertIn("wykluczony ze względów bezpieczeństwa", str(ctx.exception))
+
+    def test_install_skill_blocks_jev_vercel_sandbox(self):
+        with self.assertRaises(ValueError) as ctx:
+            install_skill("jev-vercel-sandbox", "mods/security/jev-vercel-sandbox", "davila7-skills", "claude")
         self.assertIn("wykluczony ze względów bezpieczeństwa", str(ctx.exception))
 
     def test_zip_extraction_skips_excluded_folders(self):

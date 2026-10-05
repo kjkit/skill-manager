@@ -18,7 +18,8 @@ from typing import Optional
 from backend.config import BASE_DIR, REPO_PATH, CLI_PATH, FRONTEND_DIR, CREATE_NO_WINDOW
 from backend.repositories import (
     get_repositories, add_repository, remove_repository, update_repository,
-    fetch_all_repositories_stars, auto_sync_repositories_in_background
+    fetch_all_repositories_stars, auto_sync_repositories_in_background,
+    resolve_repo_path
 )
 from backend.skills import (
     load_skills, get_installed_skills, install_skill, uninstall_skill,

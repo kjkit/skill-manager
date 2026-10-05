@@ -152,7 +152,7 @@ def scan_repo_skills(repo_path, repo_name):
                     # Bezpieczeństwo: weryfikacja czy wpis w indeksie nie wskazuje na wykluczone narzędzia ofensywne
                     if exclusions:
                         parts = [p.lower() for p in path.replace("\\", "/").split("/") if p]
-                        if any(ex.lower() in [name.lower()] + parts for ex in exclusions):
+                        if any(any(ex.lower() in p for p in [name.lower()] + parts) for ex in exclusions):
                             continue
                     s["repo_name"] = repo_name
                     s["abs_path"] = f"/explore/{repo_name}/{path}"
@@ -167,7 +167,7 @@ def scan_repo_skills(repo_path, repo_name):
         dirs[:] = [
             d for d in dirs
             if d not in ['.git', '.claude', '.gemini', 'node_modules', 'venv', '__pycache__']
-            and (not exclusions or d.lower() not in [ex.lower() for ex in exclusions])
+            and (not exclusions or not any(ex.lower() in d.lower() for ex in exclusions))
         ]
         
         skill_md_name = None
@@ -199,7 +199,7 @@ def scan_repo_skills(repo_path, repo_name):
                 
             if exclusions:
                 parts = [p.lower() for p in relative_path.split("/") if p]
-                if any(ex.lower() in [skill_name.lower()] + parts for ex in exclusions):
+                if any(any(ex.lower() in p for p in [skill_name.lower()] + parts) for ex in exclusions):
                     continue
 
             if relative_path in [".", ""]:
@@ -501,7 +501,7 @@ def install_skill(name, path, repo_name, targets, project_path=None):
     from backend.repositories import get_repo_exclusions
     exclusions = get_repo_exclusions(repo_name)
     parts = [p.lower() for p in (path or "").replace("\\", "/").split("/") if p]
-    if any(ex.lower() in [name.lower()] + parts for ex in exclusions):
+    if any(any(ex.lower() in p for p in [name.lower()] + parts) for ex in exclusions):
         raise ValueError(f"Skill '{name}' został wykluczony ze względów bezpieczeństwa (zawiera potencjalnie złośliwe skrypty/narzędzia).")
 
     repos = get_repositories()

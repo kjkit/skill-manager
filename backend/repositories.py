@@ -147,9 +147,13 @@ def get_remote_github_commit_sha(owner, repo):
 # ==============================================================================
 
 REPO_EXCLUDED_PATTERNS = {
-    "agentic-awesome-skills": ["pentest-tools"],
-    "https://github.com/sickn33/agentic-awesome-skills.git": ["pentest-tools"],
-    "https://github.com/sickn33/agentic-awesome-skills": ["pentest-tools"],
+    "agentic-awesome-skills": ["pentest-tools", "attack-chain", "evasion-cheatsheet"],
+    "https://github.com/sickn33/agentic-awesome-skills.git": ["pentest-tools", "attack-chain", "evasion-cheatsheet"],
+    "https://github.com/sickn33/agentic-awesome-skills": ["pentest-tools", "attack-chain", "evasion-cheatsheet"],
+    "davila7-skills": ["jev-vercel-sandbox"],
+    "https://github.com/davila7/claude-code-templates.git": ["jev-vercel-sandbox"],
+    "https://github.com/davila7/claude-code-templates": ["jev-vercel-sandbox"],
+    "davila7": ["jev-vercel-sandbox"],
 }
 
 def get_repo_exclusions(url_or_name: str) -> list[str]:
@@ -169,7 +173,9 @@ def get_repo_exclusions(url_or_name: str) -> list[str]:
             return list(exclusions)
     # Reguła heurystyczna: zabezpieczenie dla forków i alternatywnych URL-i repozytorium
     if "agentic-awesome-skills" in url_lower or "sickn33" in url_lower:
-        return ["pentest-tools"]
+        return ["pentest-tools", "attack-chain", "evasion-cheatsheet"]
+    if "claude-code-templates" in url_lower or "davila7" in url_lower:
+        return ["jev-vercel-sandbox"]
     return []
 
 def apply_repo_exclusions_if_needed(repo_path: str, url_or_name: str):
@@ -202,14 +208,17 @@ def apply_repo_exclusions_if_needed(repo_path: str, url_or_name: str):
                 capture_output=True,
                 text=True,
                 env=git_env,
-                timeout=15,
+                timeout=30,
                 creationflags=CREATE_NO_WINDOW
             )
             
             # Budowa reguł sparse-checkout: dozwolone wszystko oprócz zdefiniowanych wykluczeń
             patterns = ["/*"]
             for ex in exclusions:
-                patterns.extend([f"!**/{ex}/**", f"!{ex}/**", f"!**/{ex}"])
+                patterns.extend([
+                    f"!**/{ex}/**", f"!{ex}/**", f"!**/{ex}",
+                    f"!**/*{ex}*/**", f"!**/*{ex}*"
+                ])
                 
             subprocess.run(
                 ["git", "sparse-checkout", "set"] + patterns,
@@ -217,18 +226,27 @@ def apply_repo_exclusions_if_needed(repo_path: str, url_or_name: str):
                 capture_output=True,
                 text=True,
                 env=git_env,
-                timeout=15,
+                timeout=60,
                 creationflags=CREATE_NO_WINDOW
             )
             
-            # Wymuszenie aktualizacji indeksu roboczego
+            # Wymuszenie aktualizacji indeksu roboczego i reaplikacji filtrów
             subprocess.run(
                 ["git", "checkout"],
                 cwd=repo_path,
                 capture_output=True,
                 text=True,
                 env=git_env,
-                timeout=20,
+                timeout=60,
+                creationflags=CREATE_NO_WINDOW
+            )
+            subprocess.run(
+                ["git", "sparse-checkout", "reapply"],
+                cwd=repo_path,
+                capture_output=True,
+                text=True,
+                env=git_env,
+                timeout=30,
                 creationflags=CREATE_NO_WINDOW
             )
         except Exception as e:
@@ -236,13 +254,22 @@ def apply_repo_exclusions_if_needed(repo_path: str, url_or_name: str):
 
     # Krok 2: Fizyczne oczyszczenie drzewa katalogów (sanityzacja systemu plików)
     for ex in exclusions:
+        ex_lower = ex.lower()
         for root, dirs, files in os.walk(repo_path, topdown=False):
-            if ex in dirs:
-                target_dir = os.path.join(root, ex)
-                try:
-                    safe_remove(target_dir)
-                except Exception as e:
-                    logger.warning(f"Nie udało się usunąć wykluczonego folderu {target_dir}: {e}")
+            for d in list(dirs):
+                if ex_lower == d.lower() or ex_lower in d.lower():
+                    target_dir = os.path.join(root, d)
+                    try:
+                        safe_remove(target_dir)
+                    except Exception as e:
+                        logger.warning(f"Nie udało się usunąć wykluczonego folderu {target_dir}: {e}")
+            for f in list(files):
+                if ex_lower == f.lower() or ex_lower in f.lower():
+                    target_file = os.path.join(root, f)
+                    try:
+                        safe_remove(target_file)
+                    except Exception as e:
+                        logger.warning(f"Nie udało się usunąć wykluczonego pliku {target_file}: {e}")
 
 def clone_repository_with_exclusions(url: str, repo_dest: str, exclusions: list[str] = None) -> bool:
     """
@@ -302,7 +329,10 @@ def clone_repository_with_exclusions(url: str, repo_dest: str, exclusions: list[
         )
         patterns = ["/*"]
         for ex in exclusions:
-            patterns.extend([f"!**/{ex}/**", f"!{ex}/**", f"!**/{ex}"])
+            patterns.extend([
+                f"!**/{ex}/**", f"!{ex}/**", f"!**/{ex}",
+                f"!**/*{ex}*/**", f"!**/*{ex}*"
+            ])
         subprocess.run(
             ["git", "sparse-checkout", "set"] + patterns,
             cwd=repo_dest,
@@ -323,9 +353,14 @@ def clone_repository_with_exclusions(url: str, repo_dest: str, exclusions: list[
         )
 
         for ex in exclusions:
+            ex_lower = ex.lower()
             for root, dirs, files in os.walk(repo_dest, topdown=False):
-                if ex in dirs:
-                    safe_remove(os.path.join(root, ex))
+                for d in list(dirs):
+                    if ex_lower == d.lower() or ex_lower in d.lower():
+                        safe_remove(os.path.join(root, d))
+                for f in list(files):
+                    if ex_lower == f.lower() or ex_lower in f.lower():
+                        safe_remove(os.path.join(root, f))
 
         return res_co.returncode == 0
     except Exception:
@@ -381,10 +416,10 @@ def download_and_extract_github_zip(owner, repo, repo_path, branch="main"):
             if not rel_path:
                 continue
 
-            # Ochrona przed wykluczonymi/złośliwymi folderami (np. pentest-tools)
+            # Ochrona przed wykluczonymi/złośliwymi folderami (np. pentest-tools, attack-chain, jev-vercel-sandbox)
             if exclusions:
                 parts = [p.lower() for p in rel_path.replace("\\", "/").split("/") if p]
-                if any(ex.lower() in parts for ex in exclusions):
+                if any(any(ex.lower() in p for p in parts) for ex in exclusions):
                     continue
                 
             target_path = os.path.join(repo_path, rel_path)

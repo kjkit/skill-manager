@@ -73,5 +73,14 @@ description: |
         self.assertIn("uptime_seconds", diag)
         self.assertIn("platform", diag)
 
+    def test_repositories_endpoint(self):
+        from backend.app import api_get_repos
+        repos = api_get_repos()
+        self.assertIsInstance(repos, list)
+        self.assertGreater(len(repos), 0)
+        for r in repos:
+            self.assertIn("name", r)
+            self.assertIn("is_downloaded", r)
+
 if __name__ == "__main__":
     unittest.main()

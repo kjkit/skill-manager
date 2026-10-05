@@ -4,8 +4,8 @@
 # ==============================================================================
 # System: AgentsSkillsManager
 # Status: PRODUCTION-READY / LIVING SPECIFICATION
-# Ostatnia Aktualizacja: 2026-10-01
-# Wersja Specyfikacji: 2.2.2
+# Ostatnia Aktualizacja: 2026-10-05
+# Wersja Specyfikacji: 2.2.3
 # Rola: Główna Specyfikacja Architektoniczna, Funkcjonalna i Operacyjna
 # ==============================================================================
 
@@ -187,6 +187,12 @@ graph TD
   * Ścieżki w pliku konfiguracyjnym `repositories.json` są w pełni znormalizowane do ścieżek względnych (`cloned_repos/...`), a silnik dynamicznego rozwiązywania (`resolve_repo_path`) mapuje je w pamięci runtime do absolutnych ścieżek w `BASE_DIR / REPOS_DIR`, gwarantując 100% przenośność pomiędzy maszynami deweloperskimi i serwerami.
   * Przy pierwszym uruchomieniu aplikacji (gdy katalog `cloned_repos/` nie istnieje lub jest pusty), aplikacja automatycznie zakłada folder i asynchronicznie pobiera wyłącznie repozytorium oznaczone jako domyślne (`is_default: True`, tj. `agentic-awesome-skills`). Pobieranie domyślnego repozytorium ma bezwzględny priorytet przed pobieraniem statystyk gwiazdek GitHub API (`fetch_all_repositories_stars`), natychmiast unieważnia pamięć podręczną skilli i wypełnia katalog główny.
   * Pozostałe repozytoria społeczności figurują w bazie jako zarejestrowane źródła i są pobierane w trybie na żądanie (*on-demand*): w oknie zarządzania repozytoriami prezentowane są z etykietą "Pobierz" (zamiast "Aktualizuj") oraz statusem "Dostępne do pobrania". W przypadku wybrania takiego repozytorium w filtrze widoku głównego, system renderuje interaktywną kartę z przyciskiem "Pobierz repozytorium", umożliwiającym pobranie jednym kliknięciem.
+* **REQ-REPO-06: Twarde Wykluczenia Zasobów Ofensywnych i Eliminacja Blokad Antywirusowych (EDR/AV Hardening & Malicious Payload Mitigation)**
+  * Bezwzględne wykluczenie katalogów i plików generujących alarmy Windows Defender / EDR: `pentest-tools`, `attack-chain`, `evasion-cheatsheet` (w repozytorium `agentic-awesome-skills`) oraz `jev-vercel-sandbox` (w repozytorium `davila7-skills`).
+  * Trójwarstwowa ochrona (Defense-in-Depth):
+    1. *Warstwa Git*: Zastosowanie negatywnych masek wielopoziomowych w sparse-checkout (`!**/*{ex}*/**`, `!**/*{ex}*`), zapobiegających tworzeniu i sprawdzaniu plików na dysku, w połączeniu z `git sparse-checkout reapply`.
+    2. *Warstwa Fallback ZIP*: Wykluczenie ze strumienia bajtów w pamięci RAM przed zapisem plików na nośnik fizyczny.
+    3. *Warstwa Aplikacyjna*: Całkowite pomijanie w indeksie skilli oraz blokada instalacji (`install_skill`) z czytelnym komunikatem o wykluczeniu ze względów bezpieczeństwa.
 
 ### 4.4. Profile i Stosy Narzędziowe (Profiles - Stack as Code)
 * **REQ-PROF-01: Deklaratywne Pakiety Narzędzi (Stack as Code)**
@@ -360,6 +366,7 @@ WantedBy=multi-user.target
 | `2.2.0` | 2026-10-01 | Frontend Designer-Engineer | Wdrożenie systemu designu **Industrial SecOps / Cyber-Command** (DFII 13/15). Eliminacja generycznych fioletowych gradientów SaaS na rzecz palety Deep Carbon (`#07090e`), Phosphor Emerald (`#10b981`), Cyber Cyan (`#06b6d4`), typografii Plus Jakarta Sans / Space Grotesk / JetBrains Mono, subpikselowej mikrosiatki punktowej oraz kart z lewą krawędzią telemetryczną. |
 | `2.2.1` | 2026-10-01 | IT Systems Analyst | Rozwiązanie problemu braku wykrywania skilli po sklonowaniu nowego repozytorium (`REQ-REPO-04`). Wprowadzenie natychmiastowej unieważnialności pamięci podręcznej skilli (`invalidate_skills_cache`), wsparcia dla `?force=true` w `/api/skills` oraz automatycznego parsowania tożsamości z YAML frontmatter (`REQ-CAT-06`), w tym poprawnej obsługi repozytoriów z kolekcją w katalogu głównym (np. `Agent-Skills-for-Context-Engineering`). |
 | `2.2.2` | 2026-10-01 | IT Systems Analyst | Implementacja izolacji `cloned_repos/` z Gita, przenośności ścieżek `repositories.json` oraz rozruchu domyślnego repozytorium (`REQ-REPO-05`). Przy pierwszym uruchomieniu w tle pobierane jest wyłącznie domyślne repozytorium (`agentic-awesome-skills`), repozytoria społeczności są dostępne na żądanie (*on-demand*), a w widoku zaimplementowano dedykowaną kartę zachęcającą do pobrania. |
+| `2.2.3` | 2026-10-05 | IT Systems Analyst | Implementacja REQ-REPO-06: Rozszerzenie reguł wykluczeń o `attack-chain`, `evasion-cheatsheet` (EDR bypass) oraz `jev-vercel-sandbox` (payloady sandboxa w davila7), eliminujące blokady Windows Defender (WinError 225) oraz błędy statusu gita za pomocą masek wielopoziomowych sparse-checkout. Naprawa brakującego importu `resolve_repo_path` w `app.py`. |
 
 ---
 *Koniec dokumentu specyfikacji LIVE_SPECS.md. Każda kolejna zmiana w kodzie musi być zarejestrowana w powyższym rejestrze.*

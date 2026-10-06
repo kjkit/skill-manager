@@ -175,6 +175,19 @@ async function uninstallSkillFromClientProject(dirHandle, name, targetSystem) {
 }
 
 async function pickClientProjectFolder() {
+    if (!('showDirectoryPicker' in window)) {
+        const isEn = typeof getCurrentLanguage === 'function' && getCurrentLanguage() === 'en';
+        const msg = !window.isSecureContext
+            ? (isEn 
+                ? 'Your browser blocks local PC folder access because the connection is HTTP (insecure).\n\nPlease open this site via HTTPS:\nhttps://' + window.location.host + '\n\nAlternatively, you can download skills directly using the [📦 ZIP] buttons on skill cards.'
+                : 'Przeglądarka blokuje dostęp do dysku Twojego PC, ponieważ połączenie jest nieszyfrowane (HTTP).\n\nAby wybrać lokalny folder z komputera, otwórz stronę przez HTTPS:\nhttps://' + window.location.host + '\n\nMożesz też pobierać skille bezpośrednio przyciskiem [📦 ZIP] na kartach.')
+            : (isEn 
+                ? 'Your browser does not support the Web File System Access API. Please use Google Chrome, Microsoft Edge, or download skills via [📦 ZIP].'
+                : 'Twoja przeglądarka nie wspiera Web File System Access API. Użyj Chrome/Edge lub pobieraj skille przyciskiem [📦 ZIP].');
+        await showCustomAlert(t('dialog.warning_title') || 'Uwaga', msg, 'warning');
+        return;
+    }
+
     try {
         const dirHandle = await window.showDirectoryPicker({ mode: 'readwrite' });
         clientProjectDirHandle = dirHandle;
@@ -2913,22 +2926,20 @@ function closeFolderPickerModal() {
 }
 
 async function browseProjectFolder() {
-    if ('showDirectoryPicker' in window) {
-        const isEn = typeof getCurrentLanguage === 'function' && getCurrentLanguage() === 'en';
-        const title = isEn ? 'Select Project Location' : 'Wybór lokalizacji projektu';
-        const msg = isEn
-            ? 'Where is your project located?\n\n• Local PC: choose a folder on your computer to install skills directly to your machine.\n• Remote Server: browse filesystem on the server.'
-            : 'Gdzie znajduje się Twój projekt roboczy?\n\n• Mój komputer: wybierz folder na swoim dysku (Direct FS API).\n• Zdalny serwer: przeglądaj system plików serwera.';
-        const chooseLocal = await showCustomConfirm(
-            title,
-            msg,
-            isEn ? '💻 My Computer (Local PC)' : '💻 Mój komputer (Lokalny PC)',
-            isEn ? '🖥️ Remote Server' : '🖥️ Zdalny serwer'
-        );
-        if (chooseLocal) {
-            await pickClientProjectFolder();
-            return;
-        }
+    const isEn = typeof getCurrentLanguage === 'function' && getCurrentLanguage() === 'en';
+    const title = isEn ? 'Select Project Location' : 'Wybór lokalizacji projektu';
+    const msg = isEn
+        ? 'Where is your project located?\n\n• Local PC: choose a folder on your computer to install skills directly to your machine.\n• Remote Server: browse filesystem on the server.'
+        : 'Gdzie znajduje się Twój projekt roboczy?\n\n• Mój komputer: wybierz folder na swoim dysku (Direct FS API).\n• Zdalny serwer: przeglądaj system plików serwera.';
+    const chooseLocal = await showCustomConfirm(
+        title,
+        msg,
+        isEn ? '💻 My Computer (Local PC)' : '💻 Mój komputer (Lokalny PC)',
+        isEn ? '🖥️ Remote Server' : '🖥️ Zdalny serwer'
+    );
+    if (chooseLocal) {
+        await pickClientProjectFolder();
+        return;
     }
 
     const modal = document.getElementById('folder-picker-modal');

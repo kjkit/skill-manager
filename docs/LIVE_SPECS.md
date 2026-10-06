@@ -4,8 +4,8 @@
 # ==============================================================================
 # System: AgentsSkillsManager
 # Status: PRODUCTION-READY / LIVING SPECIFICATION
-# Ostatnia Aktualizacja: 2026-10-05
-# Wersja Specyfikacji: 2.2.4
+# Ostatnia Aktualizacja: 2026-10-06
+# Wersja Specyfikacji: 2.2.5
 # Rola: Główna Specyfikacja Architektoniczna, Funkcjonalna i Operacyjna
 # ==============================================================================
 
@@ -384,6 +384,7 @@ WantedBy=multi-user.target
 | `2.2.2` | 2026-10-01 | IT Systems Analyst | Implementacja izolacji `cloned_repos/` z Gita, przenośności ścieżek `repositories.json` oraz rozruchu domyślnego repozytorium (`REQ-REPO-05`). Przy pierwszym uruchomieniu w tle pobierane jest wyłącznie domyślne repozytorium (`agentic-awesome-skills`), repozytoria społeczności są dostępne na żądanie (*on-demand*), a w widoku zaimplementowano dedykowaną kartę zachęcającą do pobrania. |
 | `2.2.3` | 2026-10-05 | IT Systems Analyst | Implementacja REQ-REPO-06: Rozszerzenie reguł wykluczeń o `attack-chain`, `evasion-cheatsheet` (EDR bypass) oraz `jev-vercel-sandbox` (payloady sandboxa w davila7), eliminujące blokady Windows Defender (WinError 225) oraz błędy statusu gita za pomocą masek wielopoziomowych sparse-checkout. Naprawa brakującego importu `resolve_repo_path` w `app.py`. |
 | `2.2.4` | 2026-10-05 | IT Systems Analyst & Qwen2 | Implementacja REQ-CLI-FS-01: Obsługa instalacji i zarządzania skillami w lokalnym projekcie klienta (PC) przy pracy ze zdalnym serwerem przez Web File System Access API (`window.showDirectoryPicker`), trwałym uchwytem IndexedDB (`catalog_fs_db`), endpointem paczek `/api/skills/bundle` oraz przyciskiem eksportu archiwów `.zip` (`/api/skills/download-zip`) na każdej karcie skilla. |
+| `2.2.5` | 2026-10-06 | IT Systems Analyst & Qwen2 | Wdrożenie automatycznego trybu **Secure Context (HTTPS)** z certyfikatem SSL w backendzie (`ensure_ssl_certs` przez OpenSSL lub `cryptography`) oraz skrypcie `run_server.sh`. Odblokowanie natywnego Web File System Access API w przeglądarkach Chromium w sieci LAN. Dodanie bezpośredniego przycisku "💻 Mój komputer (Lokalny PC)" w oknie modalnym wyboru folderu oraz czytelnej diagnostyki przy próbie dostępu przez niezabezpieczone HTTP. |
 
 ---
 *Koniec dokumentu specyfikacji LIVE_SPECS.md. Każda kolejna zmiana w kodzie musi być zarejestrowana w powyższym rejestrze.*

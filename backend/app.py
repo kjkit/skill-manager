@@ -699,6 +699,78 @@ def api_create_custom_skill(req: CreateCustomSkillRequest):
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 
+def ensure_ssl_certs(cert_path: Optional[str] = None, key_path: Optional[str] = None) -> tuple[Optional[str], Optional[str]]:
+    """
+    Sprawdza obecność lub automatycznie generuje lokalny certyfikat SSL (Self-Signed)
+    do obsługi szyfrowania HTTPS (wymaganego przez przeglądarki dla Web File System Access API).
+    """
+    if cert_path is None:
+        cert_path = os.path.join(BASE_DIR, "cert.pem")
+    if key_path is None:
+        key_path = os.path.join(BASE_DIR, "key.pem")
+        
+    if os.path.exists(cert_path) and os.path.exists(key_path):
+        return cert_path, key_path
+        
+    import shutil
+    if shutil.which("openssl"):
+        try:
+            cmd = [
+                "openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes",
+                "-keyout", key_path, "-out", cert_path, "-days", "3650",
+                "-subj", "/CN=AgentsSkillsManager"
+            ]
+            subprocess.run(cmd, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            if os.path.exists(cert_path) and os.path.exists(key_path):
+                print(f"[SECURE CONTEXT] Pomyślnie wygenerowano certyfikat SSL przez OpenSSL: {cert_path}")
+                return cert_path, key_path
+        except Exception as e:
+            print(f"[WARN] Generowanie certyfikatu OpenSSL nie powiodło się: {e}")
+
+    try:
+        from cryptography import x509
+        from cryptography.hazmat.backends import default_backend
+        from cryptography.hazmat.primitives import hashes, serialization
+        from cryptography.hazmat.primitives.asymmetric import rsa
+        import datetime
+        
+        private_key = rsa.generate_private_key(
+            public_exponent=65537,
+            key_size=2048,
+            backend=default_backend()
+        )
+        subject = issuer = x509.Name([
+            x509.NameAttribute(x509.oid.NameOID.COMMON_NAME, u'AgentsSkillsManager')
+        ])
+        now = datetime.datetime.now(datetime.timezone.utc)
+        cert = x509.CertificateBuilder().subject_name(
+            subject
+        ).issuer_name(
+            issuer
+        ).public_key(
+            private_key.public_key()
+        ).serial_number(
+            x509.random_serial_number()
+        ).not_valid_before(
+            now
+        ).not_valid_after(
+            now + datetime.timedelta(days=3650)
+        ).sign(private_key, hashes.SHA256(), default_backend())
+        
+        with open(cert_path, "wb") as f:
+            f.write(cert.public_bytes(serialization.Encoding.PEM))
+        with open(key_path, "wb") as f:
+            f.write(private_key.private_bytes(
+                encoding=serialization.Encoding.PEM,
+                format=serialization.PrivateFormat.TraditionalOpenSSL,
+                encryption_algorithm=serialization.NoEncryption()
+            ))
+        print(f"[SECURE CONTEXT] Pomyślnie wygenerowano certyfikat SSL przez cryptography: {cert_path}")
+        return cert_path, key_path
+    except Exception as e:
+        print(f"[WARN] Nie udało się wygenerować certyfikatu SSL: {e}")
+        return None, None
+
 # ==============================================================================
 # PUNKT WEJŚCIA SERWERA APLIKACYJNEGO (APPLICATION RUNTIME ENTRYPOINT)
 #
@@ -706,11 +778,30 @@ def api_create_custom_skill(req: CreateCustomSkillRequest):
 # 1. Domyślny bind na '0.0.0.0': Zapewnia interoperacyjność w środowiskach kontenerowych
 #    (Docker), serwerowych (Linux / systemd) oraz w sieciach lokalnych, eliminując konieczność
 #    modyfikacji kodu przy wdrażaniu na różnych instancjach.
-# 2. Konfigurowalność przez zmienne środowiskowe (12-Factor App methodology):
-#    Parametry 'HOST' i 'PORT' mogą być wstrzykiwane przez orchestrator (np. systemd, K8s, Docker Compose)
-#    bez ingerencji w warstwę kodową aplikacji.
+# 2. Tryb Secure Context (HTTPS): Przeglądarki wymagają szyfrowania HTTPS dla Direct File
+#    System Access API (instalacja skilli na dysku klienta). Serwer automatycznie uruchamia się
+#    z lokalnym certyfikatem SSL, chyba że ustawiono SSL=0.
 # ==============================================================================
 if __name__ == "__main__":
     host = os.environ.get("HOST", "0.0.0.0")
     port = int(os.environ.get("PORT", "8000"))
-    uvicorn.run(app, host=host, port=port)
+    use_ssl = os.environ.get("SSL", "1").lower() not in ("0", "false", "no")
+    
+    cert_path, key_path = None, None
+    if use_ssl:
+        cert_path, key_path = ensure_ssl_certs()
+        
+    if cert_path and key_path:
+        print(f"\n====================================================")
+        print(f" [SECURE CONTEXT] Uruchamianie serwera HTTPS")
+        print(f" -> Adres lokalny: https://127.0.0.1:{port}")
+        print(f" -> Adres sieciowy: https://{host}:{port}")
+        print(f"====================================================\n")
+        uvicorn.run(app, host=host, port=port, ssl_certfile=cert_path, ssl_keyfile=key_path)
+    else:
+        print(f"\n====================================================")
+        print(f" [INSECURE CONTEXT] Uruchamianie serwera HTTP")
+        print(f" -> Adres lokalny: http://127.0.0.1:{port}")
+        print(f" -> Adres sieciowy: http://{host}:{port}")
+        print(f"====================================================\n")
+        uvicorn.run(app, host=host, port=port)

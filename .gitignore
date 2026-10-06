@@ -37,3 +37,10 @@ cloned_repos/
 .agents/
 .claude/
 .impeccable
+
+# SSL Certificates (Local HTTPS)
+*.pem
+*.key
+*.crt
+cert.pem
+key.pem

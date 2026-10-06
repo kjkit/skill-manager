@@ -2926,31 +2926,7 @@ function closeFolderPickerModal() {
 }
 
 async function browseProjectFolder() {
-    const isEn = typeof getCurrentLanguage === 'function' && getCurrentLanguage() === 'en';
-    const title = isEn ? 'Select Project Location' : 'Wybór lokalizacji projektu';
-    const msg = isEn
-        ? 'Where is your project located?\n\n• Local PC: choose a folder on your computer to install skills directly to your machine.\n• Remote Server: browse filesystem on the server.'
-        : 'Gdzie znajduje się Twój projekt roboczy?\n\n• Mój komputer: wybierz folder na swoim dysku (Direct FS API).\n• Zdalny serwer: przeglądaj system plików serwera.';
-    const chooseLocal = await showCustomConfirm(
-        title,
-        msg,
-        isEn ? '💻 My Computer (Local PC)' : '💻 Mój komputer (Lokalny PC)',
-        isEn ? '🖥️ Remote Server' : '🖥️ Zdalny serwer'
-    );
-    if (chooseLocal) {
-        await pickClientProjectFolder();
-        return;
-    }
-
-    const modal = document.getElementById('folder-picker-modal');
-    if (!modal) return;
-    
-    modal.classList.add('active');
-    updateBodyScrollLock();
-    
-    // Rozpocznij od aktualnej ścieżki projektu lub domyślnej C:\Projekty
-    const initialPath = (!isClientSideProject && projectPath) ? projectPath : 'C:\\Projekty';
-    await loadFolderPickerPath(initialPath);
+    await pickClientProjectFolder();
 }
 
 async function loadFolderPickerPath(targetPath) {

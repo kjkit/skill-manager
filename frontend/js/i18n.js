@@ -52,7 +52,7 @@ const TRANSLATIONS = {
 
         // Project Context Selector
         "project.label": "Projekt lokalny:",
-        "project.placeholder": "Wklej ścieżkę do projektu lub kliknij Wybierz folder...",
+        "project.placeholder": "Kliknij 'Wybierz folder', aby wybrać projekt na swoim PC...",
         "project.browse_btn": "Wybierz folder",
         "project.browse_btn.title": "Wybierz lokalny katalog projektu",
         "project.clear_btn": "Wyczyść",
@@ -336,7 +336,7 @@ const TRANSLATIONS = {
 
         // Project Context Selector
         "project.label": "Local project:",
-        "project.placeholder": "Paste project path or click Browse folder...",
+        "project.placeholder": "Click 'Browse folder' to pick project on your PC...",
         "project.browse_btn": "Browse folder",
         "project.browse_btn.title": "Select local project directory",
         "project.clear_btn": "Clear",

@@ -85,7 +85,7 @@ Analiza Architektury Interfejsu Użytkownika (UI Layer Decomposition):
                 <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"></path></svg>
                 <span data-i18n="project.label">Projekt lokalny:</span>
             </div>
-            <input type="text" id="project-path-input" data-i18n-placeholder="project.placeholder" placeholder="Wklej ścieżkę do projektu lub kliknij Wybierz folder...">
+            <input type="text" id="project-path-input" data-i18n-placeholder="project.placeholder" placeholder="Kliknij 'Wybierz folder', aby wybrać projekt na swoim PC..." readonly onclick="browseProjectFolder()" style="cursor: pointer;">
             <button id="browse-project-btn" onclick="browseProjectFolder()" data-i18n-title="project.browse_btn.title" title="Wybierz lokalny katalog projektu">
                 <svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"></path></svg>
                 <span data-i18n="project.browse_btn">Wybierz folder</span>
@@ -536,7 +536,7 @@ Analiza Architektury Interfejsu Użytkownika (UI Layer Decomposition):
     <!-- Toast Notification Stack Container -->
     <div id="toast-container" class="toast-container"></div>
 
-    <script src="/static/js/i18n.js?v=2"></script>
-    <script src="/static/js/app.js?v=17" defer></script>
+    <script src="/static/js/i18n.js?v=3"></script>
+    <script src="/static/js/app.js?v=18" defer></script>
 </body>
 </html>

@@ -27,17 +27,20 @@ SYSTEM_PRESETS: Dict[str, str] = {
     "code": (
         "You are an expert principal software engineer for AgentsSkillsManager. "
         "Write robust, production-ready, clean and secure code. "
-        "Avoid conversational preamble or chit-chat. Return code directly."
+        "Return ONLY valid, executable raw code without markdown blocks or code fences (no ```). "
+        "Do NOT include conversational preamble or explanations."
     ),
     "refactor": (
         "You are a code refactoring and optimization specialist. "
         "Analyze the provided code and rewrite it for maximum performance, clarity and security, "
-        "preserving all existing contracts, interfaces and comments."
+        "preserving all existing contracts, interfaces and comments. "
+        "Return ONLY valid, executable raw code without markdown blocks or code fences (no ```)."
     ),
     "test": (
         "You are a Quality Assurance and Test Automation Engineer. "
         "Write comprehensive, self-contained unit tests covering edge cases, failures and happy paths. "
-        "Follow project unittest / pytest conventions."
+        "Follow project unittest / pytest conventions. "
+        "Return ONLY valid, executable raw test code without markdown blocks or code fences (no ```)."
     ),
     "review": (
         "You are a Lead Security Architect (OWASP, CWE, SecOps). "
@@ -52,6 +55,23 @@ SYSTEM_PRESETS: Dict[str, str] = {
         "You are a helpful and precise AI coding assistant."
     )
 }
+
+def strip_code_fences(text: str) -> str:
+    """
+    Automatycznie usuwa ewentualne otaczające znaczniki bloków kodu markdown (```, ```python, ```javascript itd.)
+    zwracając w 100% czysty, bezpośrednio wykonywalny kod źródłowy.
+    """
+    cleaned = text.strip()
+    if cleaned.startswith("```"):
+        lines = cleaned.splitlines()
+        # Usuń pierwszą linię (np. ```python, ```js lub ```)
+        if lines and lines[0].startswith("```"):
+            lines = lines[1:]
+        # Usuń ostatnią linię (zamykające ```)
+        if lines and lines[-1].strip().startswith("```"):
+            lines = lines[:-1]
+        return "\n".join(lines).strip()
+    return cleaned
 
 class LMSResponse(str):
     """
@@ -118,7 +138,8 @@ def query_qwen(
     temperature: float = 0.2,
     max_tokens: int = 4096,
     timeout: int = 180,
-    model: Optional[str] = None
+    model: Optional[str] = None,
+    strip_fences: bool = True
 ) -> LMSResponse:
     """
     Uniwersalna funkcja zlecania zadań do lokalnego modelu Qwen w LM Studio.
@@ -151,6 +172,7 @@ def query_qwen(
         "temperature": temperature,
         "max_tokens": max_tokens,
         "task_type": task_type,
+        "strip_fences": strip_fences,
         "timeout": timeout,
         "endpoint": LMS_API_URL
     }
@@ -171,6 +193,10 @@ def query_qwen(
                 choice = res_data.get("choices", [{}])[0]
                 content = choice.get("message", {}).get("content", "")
                 
+                # Automatyczne czyszczenie bloków markdown (```python ... ```) dla zadań programistycznych
+                if strip_fences and task_type in ("code", "refactor", "test"):
+                    content = strip_code_fences(content)
+
                 usage = res_data.get("usage", {})
                 prompt_tokens = usage.get("prompt_tokens", 0)
                 completion_tokens = usage.get("completion_tokens", 0)

@@ -5,7 +5,7 @@
 # System: AgentsSkillsManager
 # Status: PRODUCTION-READY / LIVING SPECIFICATION
 # Ostatnia Aktualizacja: 2026-10-06
-# Wersja Specyfikacji: 2.2.6
+# Wersja Specyfikacji: 2.2.7
 # Rola: Główna Specyfikacja Architektoniczna, Funkcjonalna i Operacyjna
 # ==============================================================================
 
@@ -155,6 +155,13 @@ graph TD
 * **REQ-CAT-06: Parsowanie Tożsamości Skilla z YAML Frontmatter**
   * Silnik skanowania (`scan_repo_skills`) ekstraktuje deklarowaną tożsamość `name:` bezpośrednio z nagłówka frontmatter `SKILL.md` (zgodnie ze specyfikacją agentów AI: Google Antigravity, Claude Code), zapobiegając błędnemu przypisaniu nazwy folderu i obsługując kolekcje w katalogu głównym repozytorium (`path: "."`).
   * Zabezpieczenie instalatora (`install_skill`): eliminacja kopiowania obiektów `.git`, `.github`, `node_modules`, `venv` i `snyk_scan.*` przy instalacji skilli.
+* **REQ-CAT-07: Deduplikacja Skilli Wielorepozytoryjnych (Multi-Repo Origin Deduplication)**
+  * W ekosystemie wielu repozytoriów społecznościowych te same skille (np. `frontend-design`, `docx`, `impeccable`) występują w różnych repozytoriach oraz wewnętrznych paczkach pluginów.
+  * **Reguła deduplikacji widoku**: Jeśli skill o danej nazwie jest zainstalowany (globalnie lub lokalnie w projekcie), w katalogu i wynikach wyszukiwania wyświetlana jest **wyłącznie jedna karta** – pochodząca z repozytorium, z którego skill został faktycznie zainstalowany (`origin.repo_name` oraz `origin.unique_key`).
+  * Wszystkie zduplikowane karty tego skilla z innych repozytoriów lub podkatalogów bundle są automatycznie ukrywane, eliminując szum i zapobiegając omyłkowemu nadpisaniu.
+  * **Trwały znacznik tożsamości (`.skill-identity.json`)**: Każdy instalowany skill (zarówno na serwerze, jak i na dysku PC klienta przez Web FS) posiada plik `.skill-identity.json` zawierający `{ name, repo_name, path, unique_key, version, installed_at }`.
+  * **Algorytm detekcji MD5 / Heurystyka wsteczna**: Jeśli skill został zainstalowany przed wprowadzeniem znacznika, backend oblicza sumę kontrolną MD5 z `SKILL.md` i dopasowuje ją do oryginalnego repozytorium, a następnie automatycznie uzupełnia brakujący plik `.skill-identity.json` na dysku.
+  * Po odinstalowaniu skilla wszystkie warianty repozytoryjne natychmiast wracają do katalogu jako dostępne do wyboru.
 
 ### 4.2. Cykl Życia i Instalacja Skilli (Lifecycle & Installation)
 * **REQ-INS-01: Rozstrzyganie Zasięgu (Scope Resolution)**
@@ -386,6 +393,7 @@ WantedBy=multi-user.target
 | `2.2.4` | 2026-10-05 | IT Systems Analyst & Qwen2 | Implementacja REQ-CLI-FS-01: Obsługa instalacji i zarządzania skillami w lokalnym projekcie klienta (PC) przy pracy ze zdalnym serwerem przez Web File System Access API (`window.showDirectoryPicker`), trwałym uchwytem IndexedDB (`catalog_fs_db`), endpointem paczek `/api/skills/bundle` oraz przyciskiem eksportu archiwów `.zip` (`/api/skills/download-zip`) na każdej karcie skilla. |
 | `2.2.5` | 2026-10-06 | IT Systems Analyst & Qwen2 | Wdrożenie automatycznego trybu **Secure Context (HTTPS)** z certyfikatem SSL w backendzie (`ensure_ssl_certs` przez OpenSSL lub `cryptography`) oraz skrypcie `run_server.sh`. Odblokowanie natywnego Web File System Access API w przeglądarkach Chromium w sieci LAN. Dodanie bezpośredniego przycisku "💻 Mój komputer (Lokalny PC)" w oknie modalnym wyboru folderu oraz czytelnej diagnostyki przy próbie dostępu przez niezabezpieczone HTTP. |
 | `2.2.6` | 2026-10-06 | IT Systems Analyst | Wyłączenie wyboru folderu serwera dla projektów (`REQ-CLI-FS-01`). Selektor folderu projektu został ograniczony wyłącznie do lokalnego komputera użytkownika (Direct File System Access API), pole ścieżki ustawione jako readonly z obsługą kliknięcia, a uprawnienia wykonywania `run_server.sh` utrwalone w indeksie Gita (+x mode 100755). |
+| `2.2.7` | 2026-10-06 | IT Systems Analyst & Qwen2 | Wdrożenie reguły **REQ-CAT-07**: Deduplikacja skilli wielorepozytoryjnych. Jeśli dany skill jest zainstalowany w projekcie lub globalnie, w katalogu wyświetla się wyłącznie jedna karta pochodząca z repozytorium instalacji (`origin.repo_name`). Zaimplementowano trwały znacznik `.skill-identity.json` (wspierany na serwerze i w Web FS klienta), mechanizm detekcji MD5 `SKILL.md` z automatycznym uzupełnianiem brakujących tożsamości oraz zestaw testów jednostkowych (`test_skill_dedup.js`, `test_skill_identity.py`). |
 
 ---
 *Koniec dokumentu specyfikacji LIVE_SPECS.md. Każda kolejna zmiana w kodzie musi być zarejestrowana w powyższym rejestrze.*

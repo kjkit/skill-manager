@@ -8,9 +8,10 @@ import logging
 import difflib
 import threading
 import re
+import hashlib
 from typing import Optional, Dict, Any, List
 from pathlib import Path
-from backend.config import BASE_DIR, REPO_PATH, CLI_PATH, CLAUDE_PATH, VERSIONS_CACHE_PATH, safe_remove, get_high_level_group, get_skill_categories
+from backend.config import BASE_DIR, REPO_PATH, CLI_PATH, CLAUDE_PATH, VERSIONS_CACHE_PATH, REPOS_DIR, safe_remove, get_high_level_group, get_skill_categories
 from backend.repositories import get_repositories
 from backend.adapters import adapt_skill_via_cli, register_hooks, unregister_hooks, get_cli_engine
 
@@ -387,13 +388,82 @@ def get_installed_skills(project_path=None):
                 repo = v.get("repo_name")
                 p = v.get("path")
                 if repo and p:
-                    return f"{repo}:{p}", repo, p
-                    
-        matched = skill_by_name.get(folder_name)
-        if matched and matched.get("repo_name") and matched.get("path"):
-            return f"{matched['repo_name']}:{matched['path']}", matched['repo_name'], matched['path']
-            
-        return f"local:{folder_name}", "local", folder_name
+                    ukey = f"{repo}:{p}"
+                    try:
+                        with open(os.path.join(folder_path, ".skill-identity.json"), "w", encoding="utf-8") as f:
+                            json.dump({
+                                "name": folder_name,
+                                "repo_name": repo,
+                                "path": p,
+                                "unique_key": ukey,
+                                "version": "unknown",
+                                "installed_at": datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+                            }, f, indent=2, ensure_ascii=False)
+                    except Exception:
+                        pass
+                    return ukey, repo, p
+
+        candidates = [s for s in all_known_skills if s.get("name") == folder_name]
+        if candidates:
+            md5_hash = None
+            md5_file_path = os.path.join(folder_path, "SKILL.md")
+            if os.path.isfile(md5_file_path):
+                try:
+                    with open(md5_file_path, "rb") as f:
+                        md5_hash = hashlib.md5(f.read()).hexdigest()
+                except Exception:
+                    pass
+
+            matched_cand = None
+            if md5_hash:
+                for cand in candidates:
+                    c_repo = cand.get("repo_name", "")
+                    c_path = cand.get("path", "")
+                    cand_md_path = os.path.join(REPOS_DIR, c_repo, c_path, "SKILL.md")
+                    if os.path.isfile(cand_md_path):
+                        try:
+                            with open(cand_md_path, "rb") as f:
+                                cand_md5 = hashlib.md5(f.read()).hexdigest()
+                                if md5_hash == cand_md5:
+                                    matched_cand = cand
+                                    break
+                        except Exception:
+                            pass
+
+            if not matched_cand:
+                matched_cand = candidates[0]
+
+            rname = matched_cand.get("repo_name")
+            rpath = matched_cand.get("path")
+            ukey = f"{rname}:{rpath}"
+            try:
+                with open(os.path.join(folder_path, ".skill-identity.json"), "w", encoding="utf-8") as f:
+                    json.dump({
+                        "name": folder_name,
+                        "repo_name": rname,
+                        "path": rpath,
+                        "unique_key": ukey,
+                        "version": matched_cand.get("version", "unknown"),
+                        "installed_at": datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+                    }, f, indent=2, ensure_ascii=False)
+            except Exception:
+                pass
+            return ukey, rname, rpath
+
+        ukey = f"local:{folder_name}"
+        try:
+            with open(os.path.join(folder_path, ".skill-identity.json"), "w", encoding="utf-8") as f:
+                json.dump({
+                    "name": folder_name,
+                    "repo_name": "local",
+                    "path": folder_name,
+                    "unique_key": ukey,
+                    "version": "1.0.0",
+                    "installed_at": datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+                }, f, indent=2, ensure_ascii=False)
+        except Exception:
+            pass
+        return ukey, "local", folder_name
 
     installed_details = {}
 

@@ -54,6 +54,7 @@ let allRepositories = [];                       // Zarejestrowane źródła repo
 // Web File System Access API (Client-side project context on user's machine)
 let clientProjectDirHandle = null;              // Uchwyt do lokalnego katalogu na PC klienta (Web File System Access API)
 let installedClientProjectSkills = new Set();   // Nazwy skilli zainstalowanych w lokalnym katalogu klienta
+let clientProjectSkillOrigins = {};             // Metadane tożsamości skilli w projekcie klienta: name -> { repo_name, path, unique_key }
 let isClientSideProject = false;                // Czy aktywny kontekst projektowy jest obsługiwany przez przeglądarkę
 
 const FS_DB_NAME = 'AgentsSkillsManagerDB';
@@ -107,6 +108,7 @@ async function clearSavedDirHandle() {
 
 async function scanClientProjectSkills(dirHandle) {
     installedClientProjectSkills.clear();
+    clientProjectSkillOrigins = {};
     if (!dirHandle) return;
     for (const topName of ['.agents', '.claude']) {
         try {
@@ -115,6 +117,24 @@ async function scanClientProjectSkills(dirHandle) {
             for await (const entry of skillsDir.values()) {
                 if (entry.kind === 'directory') {
                     installedClientProjectSkills.add(entry.name);
+                    let origin = null;
+                    for (const idFileName of ['.skill-identity.json', '.identity.json']) {
+                        try {
+                            const idFileHandle = await entry.getFileHandle(idFileName);
+                            const file = await idFileHandle.getFile();
+                            const text = await file.text();
+                            origin = JSON.parse(text);
+                            if (origin && origin.repo_name) break;
+                        } catch (e) {}
+                    }
+                    if (origin && origin.repo_name) {
+                        clientProjectSkillOrigins[entry.name] = {
+                            name: entry.name,
+                            repo_name: origin.repo_name,
+                            path: origin.path,
+                            unique_key: origin.unique_key || `${origin.repo_name}:${origin.path}`
+                        };
+                    }
                 }
             }
         } catch (e) {}
@@ -132,6 +152,14 @@ async function installSkillToClientProject(dirHandle, name, path, repo_name, tar
     const bundle = await res.json();
     const topFolders = (targetSystem === 'gemini') ? ['.agents'] : (targetSystem === 'claude' ? ['.claude'] : ['.agents', '.claude']);
     
+    const idData = {
+        name: name,
+        repo_name: repo_name,
+        path: path,
+        unique_key: `${repo_name}:${path}`,
+        installed_at: new Date().toISOString()
+    };
+
     for (const topName of topFolders) {
         const topDir = await dirHandle.getDirectoryHandle(topName, { create: true });
         const skillsDir = await topDir.getDirectoryHandle('skills', { create: true });
@@ -157,7 +185,18 @@ async function installSkillToClientProject(dirHandle, name, path, repo_name, tar
             }
             await writable.close();
         }
+
+        // Zapis metadanych tożsamości repozytorium (.skill-identity.json)
+        try {
+            const idHandle = await skillDir.getFileHandle('.skill-identity.json', { create: true });
+            const idWritable = await idHandle.createWritable();
+            await idWritable.write(JSON.stringify(idData, null, 2));
+            await idWritable.close();
+        } catch (e) {
+            console.warn("Nie udało się zapisać .skill-identity.json w projekcie klienta:", e);
+        }
     }
+    clientProjectSkillOrigins[name] = idData;
     installedClientProjectSkills.add(name);
 }
 
@@ -171,6 +210,7 @@ async function uninstallSkillFromClientProject(dirHandle, name, targetSystem) {
             await skillsDir.removeEntry(name, { recursive: true });
         } catch (e) {}
     }
+    delete clientProjectSkillOrigins[name];
     installedClientProjectSkills.delete(name);
 }
 
@@ -311,8 +351,13 @@ function getSkillInstallStatus(s) {
 
     if (isClientSideProject && clientProjectDirHandle) {
         if (installedClientProjectSkills.has(s.name)) {
-            if (activeSystem === 'gemini') isProjGemini = true;
-            else isProjClaude = true;
+            const origin = clientProjectSkillOrigins[s.name];
+            const matchesOrigin = !origin || !origin.repo_name ||
+                (origin.unique_key ? origin.unique_key === uniqueKey : origin.repo_name === s.repo_name);
+            if (matchesOrigin) {
+                if (activeSystem === 'gemini') isProjGemini = true;
+                else isProjClaude = true;
+            }
         }
     }
 
@@ -1761,6 +1806,50 @@ function calculateSearchRelevance(s, rawQuery, tokens) {
 }
 
 // ==============================================================================
+// MAPA TOŻSAMOŚCI REPOZYTORIÓW DLA ZAINSTALOWANYCH SKILLI (REQ-CAT-DEDUP-01)
+//
+// Określa repozytorium źródłowe, z którego każdy zainstalowany skill został pobrany.
+// Umożliwia ukrywanie zduplikowanych kart tego samego skilla z innych repozytoriów.
+// ==============================================================================
+function getInstalledSkillOrigins() {
+    const origins = {};
+
+    // 1. Z serwerowych installedDetails dla aktywnego systemu
+    for (const [key, detail] of Object.entries(installedDetails || {})) {
+        if (!detail || !detail.name || !detail.repo_name) continue;
+        const isCurrentSystem = (activeSystem === 'gemini' && key.startsWith('gemini_')) ||
+                                (activeSystem === 'claude' && key.startsWith('claude_'));
+        if (!isCurrentSystem) continue;
+
+        if (!origins[detail.name]) {
+            origins[detail.name] = { repos: new Set(), uniqueKeys: new Set() };
+        }
+        origins[detail.name].repos.add(detail.repo_name);
+        if (detail.unique_key) {
+            origins[detail.name].uniqueKeys.add(detail.unique_key);
+        }
+    }
+
+    // 2. Z lokalnego projektu na PC klienta (gdy aktywny kontekst Web FS)
+    if (isClientSideProject && clientProjectDirHandle) {
+        for (const name of installedClientProjectSkills) {
+            const origin = clientProjectSkillOrigins[name];
+            if (origin && origin.repo_name) {
+                if (!origins[name]) {
+                    origins[name] = { repos: new Set(), uniqueKeys: new Set() };
+                }
+                origins[name].repos.add(origin.repo_name);
+                if (origin.unique_key) {
+                    origins[name].uniqueKeys.add(origin.unique_key);
+                }
+            }
+        }
+    }
+
+    return origins;
+}
+
+// ==============================================================================
 // ORKIESTRATOR FILTROWANIA I PROJEKCJI WIDOKU (SINGLE-PASS VIEW PROJECTION)
 //
 // Analiza Wydajnościowa (Performance Optimization):
@@ -1779,8 +1868,23 @@ function filterSkills() {
     
     currentFilteredSkills = [];
     const searchTokens = searchQuery.trim().toLowerCase().split(/\s+/).filter(Boolean);
+    const installedOrigins = getInstalledSkillOrigins();
 
     skills.forEach(s => {
+        const uniqueKey = `${s.repo_name}:${s.path}`;
+
+        // REQ-CAT-DEDUP-01: Jeśli ten skill jest zainstalowany z określonego repozytorium,
+        // wyświetlamy TYLKO kartę z tego repozytorium, ukrywając duplikaty z innych repozytoriów!
+        const origin = installedOrigins[s.name];
+        if (origin && origin.repos.size > 0) {
+            if (!origin.repos.has(s.repo_name)) {
+                return; // pomijamy ten skill z innego repozytorium
+            }
+            if (origin.uniqueKeys.size > 0 && !origin.uniqueKeys.has(uniqueKey)) {
+                return; // pomijamy zduplikowany bundle wewnątrz tego samego repozytorium
+            }
+        }
+
         (s.groups || []).forEach(g => {
             if (!categoryStats[g]) {
                 categoryStats[g] = { found: 0, total: 0 };
@@ -1790,7 +1894,6 @@ function filterSkills() {
         categoryStats["all"].total++;
         
         const {
-            uniqueKey,
             isInstalled,
             isProj,
             isGlobal

@@ -10,13 +10,35 @@ import zipfile
 import io
 import shutil
 import logging
+import re
 from typing import List, Dict, Optional, Union, Tuple, Any
 from backend.config import (
     BASE_DIR, REPO_PATH, REPOS_CONFIG_PATH, REPOS_DIR, 
-    VERSIONS_CACHE_PATH, STARS_CACHE_PATH, CREATE_NO_WINDOW, safe_remove
+    VERSIONS_CACHE_PATH, STARS_CACHE_PATH, CREATE_NO_WINDOW, safe_remove, get_resource_path
 )
 
 logger = logging.getLogger(__name__)
+
+_REPOS_LOCK = threading.RLock()
+
+def atomic_write_json(filepath: str, data: Any):
+    """Zapisuje dane JSON w sposób w pełni atomowy (ochrona przed wyścigami wątków i ucięciem pliku)."""
+    dir_name = os.path.dirname(os.path.abspath(filepath))
+    os.makedirs(dir_name, exist_ok=True)
+    tmp_path = os.path.join(dir_name, f".{os.path.basename(filepath)}.tmp.{os.getpid()}_{threading.get_ident()}")
+    try:
+        with open(tmp_path, "w", encoding="utf-8") as f:
+            json.dump(data, f, indent=2, ensure_ascii=False)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp_path, filepath)
+    except Exception as e:
+        if os.path.exists(tmp_path):
+            try:
+                os.remove(tmp_path)
+            except Exception:
+                pass
+        raise e
 
 def get_github_repo_stars(owner: str, repo: str) -> Optional[int]:
     """Pobiera liczbę gwiazdek repozytorium z GitHub API z obsługą Rate Limit."""
@@ -291,7 +313,7 @@ def clone_repository_with_exclusions(url: str, repo_dest: str, exclusions: Optio
     git_env["GIT_TERMINAL_PROMPT"] = "0"
     if not exclusions:
         try:
-            res = subprocess.run(["git", "clone", url, repo_dest], capture_output=True, text=True, env=git_env, timeout=45, creationflags=CREATE_NO_WINDOW)
+            res = subprocess.run(["git", "clone", url, repo_dest], capture_output=True, text=True, env=git_env, timeout=120, creationflags=CREATE_NO_WINDOW)
             return res.returncode == 0
         except Exception:
             return False
@@ -303,7 +325,7 @@ def clone_repository_with_exclusions(url: str, repo_dest: str, exclusions: Optio
             capture_output=True,
             text=True,
             env=git_env,
-            timeout=60,
+            timeout=120,
             creationflags=CREATE_NO_WINDOW
         )
         if res.returncode != 0:
@@ -314,7 +336,7 @@ def clone_repository_with_exclusions(url: str, repo_dest: str, exclusions: Optio
                 capture_output=True,
                 text=True,
                 env=git_env,
-                timeout=60,
+                timeout=120,
                 creationflags=CREATE_NO_WINDOW
             )
             if res.returncode != 0:
@@ -848,50 +870,55 @@ def auto_sync_repositories_in_background():
     except Exception:
         pass
 
-def get_repositories():
-    repos = None
-    
-    # 1. Sprawdź REPOS_CONFIG_PATH w DATA_DIR
-    if os.path.exists(REPOS_CONFIG_PATH):
+def _detect_repo_url(repo_dir: str) -> str:
+    """Wykrywa URL repozytorium z .git/config, repo_info.json lub git remote."""
+    if not os.path.isdir(repo_dir):
+        return ""
+    # 1. Sprawdź .git/config
+    git_config = os.path.join(repo_dir, ".git", "config")
+    if os.path.isfile(git_config):
         try:
-            with open(REPOS_CONFIG_PATH, "r", encoding="utf-8") as f:
-                repos = json.load(f)
+            with open(git_config, "r", encoding="utf-8", errors="ignore") as f:
+                content = f.read()
+            m = re.search(r'url\s*=\s*(https?://[^\s\r\n]+|git@[^\s\r\n]+)', content)
+            if m:
+                return m.group(1).strip()
         except Exception:
-            repos = None
+            pass
 
-    # 2. Jeśli brak, sprawdź bundled repositories.json lub w BASE_DIR
-    if not repos:
-        fallback_candidates = [
-            get_resource_path("repositories.json"),
-            os.path.join(BASE_DIR, "repositories.json"),
-        ]
-        if not getattr(sys, "frozen", False):
-            fallback_candidates.append(os.path.join(os.path.dirname(BASE_DIR), "repositories.json"))
+    # 2. Sprawdź repo_info.json
+    info_json = os.path.join(repo_dir, "repo_info.json")
+    if os.path.isfile(info_json):
+        try:
+            with open(info_json, "r", encoding="utf-8") as f:
+                data = json.load(f)
+                if data.get("url"):
+                    return data["url"]
+        except Exception:
+            pass
 
-        for candidate in fallback_candidates:
-            if os.path.exists(candidate):
-                try:
-                    with open(candidate, "r", encoding="utf-8") as f:
-                        repos = json.load(f)
-                        if repos:
-                            break
-                except Exception:
-                    pass
+    # 3. Jeśli git jest dostępny
+    if is_git_available() and os.path.isdir(os.path.join(repo_dir, ".git")):
+        try:
+            res = subprocess.run(
+                ["git", "remote", "get-url", "origin"],
+                cwd=repo_dir,
+                capture_output=True,
+                text=True,
+                timeout=5,
+                creationflags=CREATE_NO_WINDOW
+            )
+            if res.returncode == 0 and res.stdout.strip():
+                return res.stdout.strip()
+        except Exception:
+            pass
 
-    if not repos:
-        repos = [dict(r) for r in DEFAULT_REPOSITORIES]
+    return ""
 
-    # 3. Scal brakujące repozytoria z domyślnych (aby żadne nie zniknęło)
-    existing_names = {r.get("name") for r in repos if r.get("name")}
-    existing_urls = {r.get("url") for r in repos if r.get("url")}
-    
-    for def_r in DEFAULT_REPOSITORIES:
-        if def_r.get("name") not in existing_names and def_r.get("url") not in existing_urls:
-            repos.append(dict(def_r))
-
-    # 4. Zapis do REPOS_CONFIG_PATH ze ścieżkami względnymi (przenośność między środowiskami)
+def _format_repos_for_save(repo_list: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """Przygotowuje listę repozytoriów do bezpiecznego zapisu w pliku JSON z zachowaniem relatywnych ścieżek."""
     repos_to_save = []
-    for r in repos:
+    for r in repo_list:
         r_copy = dict(r)
         p = r_copy.get("path")
         name = r_copy.get("name", "")
@@ -906,138 +933,225 @@ def get_repositories():
                 r_copy["path"] = f"cloned_repos/{name}"
         elif not p:
             r_copy["path"] = f"cloned_repos/{name}"
+        r_copy.pop("stars", None)
         repos_to_save.append(r_copy)
+    return repos_to_save
 
-    try:
-        os.makedirs(os.path.dirname(REPOS_CONFIG_PATH), exist_ok=True)
-        with open(REPOS_CONFIG_PATH, "w", encoding="utf-8") as f:
-            json.dump(repos_to_save, f, indent=2, ensure_ascii=False)
-    except Exception:
-        pass
+def get_repositories() -> List[Dict[str, Any]]:
+    with _REPOS_LOCK:
+        repos = None
+        need_save = False
+        
+        # 1. Sprawdź REPOS_CONFIG_PATH w DATA_DIR
+        if os.path.exists(REPOS_CONFIG_PATH):
+            try:
+                with open(REPOS_CONFIG_PATH, "r", encoding="utf-8") as f:
+                    data = json.load(f)
+                    if isinstance(data, list):
+                        repos = data
+            except Exception as e:
+                logger.warning(f"Błąd odczytu {REPOS_CONFIG_PATH}: {e}")
+                repos = None
 
-    # 5. W pamięci runtime udostępniamy w pełni rozwiązane ścieżki absolutne oraz gwiazdki
-    for r in repos:
-        r["path"] = resolve_repo_path(r.get("name"), r.get("path"))
-        r["stars"] = get_cached_stars_for_repo(r.get("url", ""))
+        # 2. Jeśli brak, sprawdź bundled repositories.json lub w BASE_DIR
+        if not repos:
+            fallback_candidates = [
+                get_resource_path("repositories.json"),
+                os.path.join(BASE_DIR, "repositories.json"),
+            ]
+            if not getattr(sys, "frozen", False):
+                fallback_candidates.append(os.path.join(os.path.dirname(BASE_DIR), "repositories.json"))
+
+            for candidate in fallback_candidates:
+                if os.path.exists(candidate):
+                    try:
+                        with open(candidate, "r", encoding="utf-8") as f:
+                            data = json.load(f)
+                            if isinstance(data, list) and data:
+                                repos = data
+                                need_save = True
+                                break
+                    except Exception:
+                        pass
+
+        if not repos:
+            repos = [dict(r) for r in DEFAULT_REPOSITORIES]
+            need_save = True
+
+        # 3. Scal brakujące repozytoria z domyślnych (aby żadne nie zniknęło)
+        existing_names = {r.get("name") for r in repos if r.get("name")}
+        existing_urls = {r.get("url") for r in repos if r.get("url")}
+        
+        for def_r in DEFAULT_REPOSITORIES:
+            if def_r.get("name") not in existing_names and def_r.get("url") not in existing_urls:
+                repos.append(dict(def_r))
+                existing_names.add(def_r.get("name"))
+                if def_r.get("url"):
+                    existing_urls.add(def_r.get("url"))
+                need_save = True
+
+        # 4. Automatyczne wykrywanie i odzyskiwanie osieroconych katalogów w REPOS_DIR
+        if os.path.exists(REPOS_DIR) and os.path.isdir(REPOS_DIR):
+            try:
+                for entry in os.scandir(REPOS_DIR):
+                    if entry.is_dir() and entry.name not in existing_names:
+                        try:
+                            sub_items = os.listdir(entry.path)
+                        except Exception:
+                            sub_items = []
+                        if sub_items:
+                            recovered_url = _detect_repo_url(entry.path)
+                            repos.append({
+                                "name": entry.name,
+                                "url": recovered_url,
+                                "path": f"cloned_repos/{entry.name}"
+                            })
+                            existing_names.add(entry.name)
+                            need_save = True
+                            logger.info(f"Odzyskano osierocone repozytorium z dysku: {entry.name} ({recovered_url})")
+            except Exception as e:
+                logger.warning(f"Błąd podczas skanowania katalogu REPOS_DIR pod kątem osieroconych repozytoriów: {e}")
+
+        # 5. Bezpieczny zapis do pliku konfiguracyjnego TYLKO jeśli zaszła zmiana lub plik nie istnieje
+        if need_save or not os.path.exists(REPOS_CONFIG_PATH):
+            try:
+                repos_to_save = _format_repos_for_save(repos)
+                atomic_write_json(REPOS_CONFIG_PATH, repos_to_save)
+            except Exception as e:
+                logger.error(f"Nie udało się zapisać zaktualizowanego {REPOS_CONFIG_PATH}: {e}")
+
+        # 6. W pamięci runtime udostępniamy w pełni rozwiązane ścieżki absolutne oraz gwiazdki
+        result = []
+        for r in repos:
+            r_runtime = dict(r)
+            r_runtime["path"] = resolve_repo_path(r_runtime.get("name"), r_runtime.get("path"))
+            r_runtime["stars"] = get_cached_stars_for_repo(r_runtime.get("url", ""))
+            result.append(r_runtime)
+                
+        return result
+
+def add_repository(url: str, name: Optional[str] = None) -> str:
+    with _REPOS_LOCK:
+        if not url or not url.strip():
+            raise ValueError("URL repozytorium nie może być pusty.")
             
-    return repos
-
-def add_repository(url, name=None):
-    if not name:
-        name = url.split("/")[-1].replace(".git", "")
-        
-    name = "".join([c for c in name if c.isalnum() or c in ["-", "_"]])
-    
-    repo_dest = os.path.join(REPOS_DIR, name)
-    if os.path.exists(repo_dest):
-        raise ValueError(f"Folder repozytorium '{name}' już istnieje.")
-        
-    os.makedirs(REPOS_DIR, exist_ok=True)
-    
-    cloned_ok = False
-    exclusions = get_repo_exclusions(url or name)
-    if is_git_available():
-        cloned_ok = clone_repository_with_exclusions(url, repo_dest, exclusions=exclusions)
-
-    if not cloned_ok:
-        owner, repo_name_gh = parse_github_repo_info(url)
-        if owner and repo_name_gh:
-            remote_sha, branch = get_remote_github_commit_sha(owner, repo_name_gh)
-            download_and_extract_github_zip(owner, repo_name_gh, repo_dest, branch=branch or "main")
-            if remote_sha:
+        url = url.strip()
+        if not name:
+            clean_url = url.rstrip("/")
+            if clean_url.endswith(".git"):
+                clean_url = clean_url[:-4]
+            name = clean_url.split("/")[-1]
+            
+        name = "".join([c for c in name if c.isalnum() or c in ["-", "_"]]).strip()
+        if not name:
+            name = f"repo_{int(datetime.datetime.now().timestamp())}"
+            
+        repos = get_repositories()
+        existing_repo = next((r for r in repos if r.get("name") == name or (r.get("url") and r.get("url").rstrip("/") == url.rstrip("/"))), None)
+        if existing_repo:
+            same_url = bool(existing_repo.get("url") and existing_repo.get("url").rstrip("/") == url.rstrip("/"))
+            if same_url or (existing_repo.get("name") == name and not existing_repo.get("url")):
+                existing_repo["url"] = url
+                repos_to_save = _format_repos_for_save(repos)
+                atomic_write_json(REPOS_CONFIG_PATH, repos_to_save)
+                repo_dest = os.path.join(REPOS_DIR, existing_repo.get("name"))
+                if os.path.exists(repo_dest):
+                    write_initial_scan_status(repo_dest, "scanning")
+                    threading.Thread(target=run_snyk_scan, args=(repo_dest,), daemon=True).start()
                 try:
-                    with open(os.path.join(repo_dest, "repo_info.json"), "w", encoding="utf-8") as f:
-                        json.dump({"commit_sha": remote_sha, "updated_at": datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")}, f, indent=2)
+                    from backend.skills import invalidate_skills_cache
+                    invalidate_skills_cache()
                 except Exception:
                     pass
+                return existing_repo.get("name")
+            else:
+                if existing_repo.get("name") == name:
+                    raise ValueError(f"Repozytorium o nazwie '{name}' jest już zarejestrowane z innym adresem URL ({existing_repo.get('url')}).")
+                else:
+                    raise ValueError(f"Repozytorium o adresie '{url}' jest już zarejestrowane (jako '{existing_repo.get('name')}').")
+                
+        repo_dest = os.path.join(REPOS_DIR, name)
+        os.makedirs(REPOS_DIR, exist_ok=True)
+        
+        # Jeśli folder docelowy już istnieje na dysku:
+        # Może to być folder z poprzedniej próby lub osierocony klon.
+        # Jeśli zawiera pliki, używamy go i nie rzucamy błędu blokującego. Jeśli jest pusty, czyścimy go.
+        if os.path.exists(repo_dest):
+            try:
+                contents = os.listdir(repo_dest)
+            except Exception:
+                contents = []
+            if not contents:
+                safe_remove(repo_dest)
+
+        cloned_ok = False
+        exclusions = get_repo_exclusions(url or name)
+        
+        if not os.path.exists(repo_dest) or not os.listdir(repo_dest):
+            if is_git_available():
+                cloned_ok = clone_repository_with_exclusions(url, repo_dest, exclusions=exclusions)
+                
+            if not cloned_ok:
+                owner, repo_name_gh = parse_github_repo_info(url)
+                if owner and repo_name_gh:
+                    remote_sha, branch = get_remote_github_commit_sha(owner, repo_name_gh)
+                    download_and_extract_github_zip(owner, repo_name_gh, repo_dest, branch=branch or "main")
+                    if remote_sha:
+                        try:
+                            with open(os.path.join(repo_dest, "repo_info.json"), "w", encoding="utf-8") as f:
+                                json.dump({"commit_sha": remote_sha, "updated_at": datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")}, f, indent=2)
+                        except Exception:
+                            pass
+                else:
+                    raise RuntimeError("Klonowanie repozytorium nie powiodło się i brak obsługi pobierania ZIP dla podanego URL.")
         else:
-            raise RuntimeError("Git clone nie powiódł się i brak obsługi pobierania ZIP dla podanego URL.")
-        
-    if exclusions:
-        apply_repo_exclusions_if_needed(repo_dest, url or name)
+            if exclusions:
+                apply_repo_exclusions_if_needed(repo_dest, url or name)
 
-    repos = get_repositories()
-    for r in repos:
-        if r.get("url") == url or r.get("name") == name:
-            raise ValueError("Repozytorium jest już zarejestrowane.")
+        if exclusions and os.path.exists(repo_dest):
+            apply_repo_exclusions_if_needed(repo_dest, url or name)
+
+        repos.append({
+            "name": name,
+            "url": url,
+            "path": f"cloned_repos/{name}"
+        })
+        
+        repos_to_save = _format_repos_for_save(repos)
+        atomic_write_json(REPOS_CONFIG_PATH, repos_to_save)
+        
+        write_initial_scan_status(repo_dest, "scanning")
+        threading.Thread(target=run_snyk_scan, args=(repo_dest,), daemon=True).start()
+        
+        try:
+            from backend.skills import invalidate_skills_cache
+            invalidate_skills_cache()
+        except Exception:
+            pass
             
-    repos.append({
-        "name": name,
-        "url": url,
-        "path": f"cloned_repos/{name}"
-    })
-    
-    repos_to_save = []
-    for r in repos:
-        r_copy = dict(r)
-        p = r_copy.get("path")
-        r_name = r_copy.get("name", "")
-        if p and os.path.isabs(p):
-            try:
-                rel = os.path.relpath(p, BASE_DIR).replace("\\", "/")
-                if not rel.startswith(".."):
-                    r_copy["path"] = rel
-                else:
-                    r_copy["path"] = f"cloned_repos/{r_name}"
-            except Exception:
-                r_copy["path"] = f"cloned_repos/{r_name}"
-        elif not p:
-            r_copy["path"] = f"cloned_repos/{r_name}"
-        repos_to_save.append(r_copy)
+        return name
 
-    with open(REPOS_CONFIG_PATH, "w", encoding="utf-8") as f:
-        json.dump(repos_to_save, f, indent=2, ensure_ascii=False)
-        
-    write_initial_scan_status(repo_dest, "scanning")
-    threading.Thread(target=run_snyk_scan, args=(repo_dest,), daemon=True).start()
-    
-    try:
-        from backend.skills import invalidate_skills_cache
-        invalidate_skills_cache()
-    except Exception:
-        pass
-    
-    return name
-
-def remove_repository(name):
-    repos = get_repositories()
-    new_repos = [r for r in repos if r.get("name") != name]
-    if len(new_repos) == len(repos):
-        raise ValueError("Repozytorium nie zostało znalezione.")
-        
-    for r in repos:
-        if r.get("name") == name:
-            p = resolve_repo_path(name, r.get("path"))
-            if p and os.path.exists(p) and os.path.isdir(p):
-                safe_remove(p)
-            break
+def remove_repository(name: str) -> None:
+    with _REPOS_LOCK:
+        repos = get_repositories()
+        target_repo = next((r for r in repos if r.get("name") == name), None)
+        if not target_repo:
+            raise ValueError(f"Repozytorium '{name}' nie zostało znalezione.")
             
-    repos_to_save = []
-    for r in new_repos:
-        r_copy = dict(r)
-        p = r_copy.get("path")
-        r_name = r_copy.get("name", "")
-        if p and os.path.isabs(p):
-            try:
-                rel = os.path.relpath(p, BASE_DIR).replace("\\", "/")
-                if not rel.startswith(".."):
-                    r_copy["path"] = rel
-                else:
-                    r_copy["path"] = f"cloned_repos/{r_name}"
-            except Exception:
-                r_copy["path"] = f"cloned_repos/{r_name}"
-        elif not p:
-            r_copy["path"] = f"cloned_repos/{r_name}"
-        repos_to_save.append(r_copy)
+        new_repos = [r for r in repos if r.get("name") != name]
+        
+        p = resolve_repo_path(name, target_repo.get("path"))
+        if p and os.path.exists(p) and os.path.isdir(p):
+            safe_remove(p)
+                
+        repos_to_save = _format_repos_for_save(new_repos)
+        atomic_write_json(REPOS_CONFIG_PATH, repos_to_save)
 
-    with open(REPOS_CONFIG_PATH, "w", encoding="utf-8") as f:
-        json.dump(repos_to_save, f, indent=2, ensure_ascii=False)
-
-    try:
-        from backend.skills import invalidate_skills_cache
-        invalidate_skills_cache()
-    except Exception:
-        pass
+        try:
+            from backend.skills import invalidate_skills_cache
+            invalidate_skills_cache()
+        except Exception:
+            pass
 
 def update_repository(name):
     repos = get_repositories()
@@ -1128,8 +1242,7 @@ def update_repository(name):
             keys_to_remove = [k for k in cache.keys() if k.startswith(prefix)]
             for k in keys_to_remove:
                 del cache[k]
-            with open(cache_path, "w", encoding="utf-8") as f:
-                json.dump(cache, f, indent=2, ensure_ascii=False)
+            atomic_write_json(cache_path, cache)
         except Exception:
             pass
 
@@ -1141,71 +1254,78 @@ def update_repository(name):
             
     return output_msg
 
-def rename_repository(old_name, new_name):
-    if not new_name:
-        raise ValueError("Nowa nazwa nie może być pusta.")
-        
-    new_name = "".join([c for c in new_name if c.isalnum() or c in ["-", "_"]])
-    if not new_name:
-        raise ValueError("Nowa nazwa zawiera niedozwolone znaki.")
-        
-    repos = get_repositories()
-    repo_found = False
-    
-    # 1. Update repositories.json
-    for r in repos:
-        if r.get("name") == new_name and old_name != new_name:
-            raise ValueError(f"Repozytorium o nazwie '{new_name}' już istnieje.")
-        if r.get("name") == old_name:
-            r["name"] = new_name
-            repo_found = True
+def rename_repository(old_name: str, new_name: str) -> None:
+    with _REPOS_LOCK:
+        if not new_name:
+            raise ValueError("Nowa nazwa nie może być pusta.")
             
-    if not repo_found:
-        raise ValueError("Repozytorium nie zostało znalezione.")
-        
-    with open(REPOS_CONFIG_PATH, "w", encoding="utf-8") as f:
-        json.dump(repos, f, indent=2, ensure_ascii=False)
-        
-    # 2. Update installed_metadata.json
-    from backend.config import CLI_PATH
-    meta_path = os.path.join(CLI_PATH, "installed_metadata.json")
-    if os.path.exists(meta_path):
-        try:
-            with open(meta_path, "r", encoding="utf-8") as f:
-                meta = json.load(f)
-            meta_updated = False
-            for sk_name, sk_data in meta.items():
-                if sk_data.get("repo_name") == old_name:
-                    sk_data["repo_name"] = new_name
-                    meta_updated = True
-            if meta_updated:
-                with open(meta_path, "w", encoding="utf-8") as f:
-                    json.dump(meta, f, indent=2, ensure_ascii=False)
-        except Exception as e:
-            print(f"Error updating installed_metadata.json on rename: {e}")
+        new_name = "".join([c for c in new_name if c.isalnum() or c in ["-", "_"]]).strip()
+        if not new_name:
+            raise ValueError("Nowa nazwa zawiera niedozwolone znaki.")
             
-    # 3. Update versions_cache.json
-    cache_path = VERSIONS_CACHE_PATH
-    if os.path.exists(cache_path):
-        try:
-            with open(cache_path, "r", encoding="utf-8") as f:
-                cache = json.load(f)
-            new_cache = {}
-            old_prefix = f"{old_name}:"
-            new_prefix = f"{new_name}:"
-            for k, v in cache.items():
-                if k.startswith(old_prefix):
-                    new_key = k.replace(old_prefix, new_prefix, 1)
-                    new_cache[new_key] = v
-                else:
-                    new_cache[k] = v
-            with open(cache_path, "w", encoding="utf-8") as f:
-                json.dump(new_cache, f, indent=2, ensure_ascii=False)
-        except Exception as e:
-            print(f"Error updating versions_cache.json on rename: {e}")
+        repos = get_repositories()
+        repo_found = False
+        
+        # 1. Update repositories.json
+        for r in repos:
+            if r.get("name") == new_name and old_name != new_name:
+                raise ValueError(f"Repozytorium o nazwie '{new_name}' już istnieje.")
+            if r.get("name") == old_name:
+                r["name"] = new_name
+                repo_found = True
+                
+        if not repo_found:
+            raise ValueError("Repozytorium nie zostało znalezione.")
+            
+        old_folder = os.path.join(REPOS_DIR, old_name)
+        new_folder = os.path.join(REPOS_DIR, new_name)
+        if os.path.exists(old_folder) and not os.path.exists(new_folder):
+            try:
+                os.rename(old_folder, new_folder)
+            except Exception:
+                pass
 
-    try:
-        from backend.skills import invalidate_skills_cache
-        invalidate_skills_cache()
-    except Exception:
-        pass
+        repos_to_save = _format_repos_for_save(repos)
+        atomic_write_json(REPOS_CONFIG_PATH, repos_to_save)
+            
+        # 2. Update installed_metadata.json
+        from backend.config import CLI_PATH
+        meta_path = os.path.join(CLI_PATH, "installed_metadata.json")
+        if os.path.exists(meta_path):
+            try:
+                with open(meta_path, "r", encoding="utf-8") as f:
+                    meta = json.load(f)
+                meta_updated = False
+                for sk_name, sk_data in meta.items():
+                    if sk_data.get("repo_name") == old_name:
+                        sk_data["repo_name"] = new_name
+                        meta_updated = True
+                if meta_updated:
+                    atomic_write_json(meta_path, meta)
+            except Exception as e:
+                logger.error(f"Error updating installed_metadata.json on rename: {e}")
+                
+        # 3. Update versions_cache.json
+        cache_path = VERSIONS_CACHE_PATH
+        if os.path.exists(cache_path):
+            try:
+                with open(cache_path, "r", encoding="utf-8") as f:
+                    cache = json.load(f)
+                new_cache = {}
+                old_prefix = f"{old_name}:"
+                new_prefix = f"{new_name}:"
+                for k, v in cache.items():
+                    if k.startswith(old_prefix):
+                        new_key = k.replace(old_prefix, new_prefix, 1)
+                        new_cache[new_key] = v
+                    else:
+                        new_cache[k] = v
+                atomic_write_json(cache_path, new_cache)
+            except Exception as e:
+                logger.error(f"Error updating versions_cache.json on rename: {e}")
+
+        try:
+            from backend.skills import invalidate_skills_cache
+            invalidate_skills_cache()
+        except Exception:
+            pass

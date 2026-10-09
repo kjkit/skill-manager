@@ -4,8 +4,8 @@
 # ==============================================================================
 # System: AgentsSkillsManager
 # Status: PRODUCTION-READY / LIVING SPECIFICATION
-# Ostatnia Aktualizacja: 2026-10-06
-# Wersja Specyfikacji: 2.2.7
+# Ostatnia Aktualizacja: 2026-10-09
+# Wersja Specyfikacji: 2.2.8
 # Rola: Główna Specyfikacja Architektoniczna, Funkcjonalna i Operacyjna
 # ==============================================================================
 
@@ -200,6 +200,13 @@ graph TD
     1. *Warstwa Git*: Zastosowanie negatywnych masek wielopoziomowych w sparse-checkout (`!**/*{ex}*/**`, `!**/*{ex}*`), zapobiegających tworzeniu i sprawdzaniu plików na dysku, w połączeniu z `git sparse-checkout reapply`.
     2. *Warstwa Fallback ZIP*: Wykluczenie ze strumienia bajtów w pamięci RAM przed zapisem plików na nośnik fizyczny.
     3. *Warstwa Aplikacyjna*: Całkowite pomijanie w indeksie skilli oraz blokada instalacji (`install_skill`) z czytelnym komunikatem o wykluczeniu ze względów bezpieczeństwa.
+* **REQ-REPO-07: Odporność Współbieżna Rejestru Repozytoriów i Auto-Odzyskiwanie Katalogów Osieroconych (Atomic State & Orphan Recovery Engine)**
+  * **Geneza problemu**: W środowiskach wielowątkowych (zwłaszcza na serwerach Linux/Raspberry Pi o wyższych opóźnieniach we/wy pamięci masowej), równoległe zapytania UI (`loadRepositories()`, polling co 2s `/api/repositories`, `init(true)` `/api/skills`, skanowanie Snyk) wywoływały wyścig wątków (Race Condition). Otwarcie `repositories.json` w trybie zapisu `"w"` chwilowo skracało plik do 0 bajtów, co powodowało błąd parsowania w wątkach współbieżnych, powrót do domyślnej listy `DEFAULT_REPOSITORIES` i bezpowrotne usunięcie nowo dodanego repozytorium z pliku. W rezultacie repozytorium pojawiało się w modalu na ułamek sekundy i natychmiast znikało, pozostawiając osierocony folder na dysku serwera i blokując ponowną rejestrację.
+  * **Cztery filary odporności**:
+    1. *Globalna synchronizacja wątkowa (`_REPOS_LOCK = threading.RLock()`)*: Wszystkie operacje odczytu, modyfikacji i zapisu rejestru repozytoriów są bezwzględnie zsynchronizowane muteksem reentrantnym.
+    2. *W pełni atomowy zapis (`atomic_write_json`)*: Zapis konfiguracji do `repositories.json` (oraz powiązanych cache'ów) odbywa się wyłącznie do unikalnego pliku tymczasowego (`.repositories.json.tmp.<pid>_<thread>`), z wymuszeniem zrzutu buforów do pamięci trwałej (`f.flush()`, `os.fsync()`) oraz atomową podmianą (`os.replace()`), eliminując ryzyko uszkodzenia pliku lub odczytu stanu zerowego. Dodatkowo odczyt `get_repositories()` jest pasywny i nie nadpisuje pliku na dysku, jeśli stan nie uległ zmianie.
+    3. *Silnik automatycznego odzyskiwania osieroconych repozytoriów (`Orphan Recovery Engine`)*: Funkcja `get_repositories()` aktywnie skanuje katalog `cloned_repos/`. Każdy istniejący fizycznie katalog, który nie figuruje w `repositories.json`, jest automatycznie analizowany pod kątem adresu URL (z `.git/config`, `repo_info.json` lub `git remote get-url origin`) i samoczynnie przywracany do aktywnego rejestru bez konieczności ingerencji użytkownika.
+    4. *Idempotentne i elastyczne dodawanie repozytoriów (`add_repository`)*: Jeśli folder docelowy na dysku już istnieje lub repozytorium zostało automatycznie odzyskane, `add_repository()` nie rzuca błędu blokującego, lecz bezpiecznie kojarzy URL, weryfikuje wykluczenia, uruchamia skan bezpieczeństwa i zwraca sukces. Zwiększono również timeout operacji klonowania Git do 120s z myślą o procesorach ARM i wolniejszych kartach pamięci SD na Raspberry Pi.
 
 ### 4.4. Profile i Stosy Narzędziowe (Profiles - Stack as Code)
 * **REQ-PROF-01: Deklaratywne Pakiety Narzędzi (Stack as Code)**

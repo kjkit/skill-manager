@@ -699,7 +699,7 @@ def api_create_custom_skill(req: CreateCustomSkillRequest):
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 
-def ensure_ssl_certs(cert_path: Optional[str] = None, key_path: Optional[str] = None) -> tuple[Optional[str], Optional[str]]:
+def ensure_ssl_certs(cert_path: Optional[str] = None, key_path: Optional[str] = None) -> Tuple[Optional[str], Optional[str]]:
     """
     Sprawdza obecność lub automatycznie generuje lokalny certyfikat SSL (Self-Signed)
     do obsługi szyfrowania HTTPS (wymaganego przez przeglądarki dla Web File System Access API).

@@ -575,14 +575,29 @@ def install_skill(name, path, repo_name, targets, project_path=None):
     if any(any(ex.lower() in p for p in [name.lower()] + parts) for ex in exclusions):
         raise ValueError(f"Skill '{name}' został wykluczony ze względów bezpieczeństwa (zawiera potencjalnie złośliwe skrypty/narzędzia).")
 
+    from backend.repositories import resolve_repo_path, ensure_repository_cloned
     repos = get_repositories()
-    repo_path = REPO_PATH
+    target_repo_info = None
+    configured_path = None
     for r in repos:
         if r.get("name") == repo_name:
-            repo_path = r.get("path")
+            target_repo_info = r
+            configured_path = r.get("path")
             break
             
-    src = os.path.join(repo_path, path)
+    resolved_repo = resolve_repo_path(repo_name, configured_path)
+    if (not os.path.exists(resolved_repo) or not os.listdir(resolved_repo)) and target_repo_info and target_repo_info.get("url"):
+        logger.info(f"Pobieranie repozytorium '{repo_name}' na zadanie przed instalacja skilla '{name}'...")
+        ensure_repository_cloned(target_repo_info.get("url"), resolved_repo)
+
+    clean_path_parts = [p for p in (path or "").replace("\\", "/").split("/") if p]
+    src = os.path.join(resolved_repo, *clean_path_parts) if clean_path_parts else resolved_repo
+    if not os.path.exists(src):
+        for sub in [name, os.path.join("skills", name)]:
+            cand = os.path.join(resolved_repo, sub)
+            if os.path.exists(cand):
+                src = cand
+                break
     
     # Rozstrzyganie ścieżek docelowych na podstawie wybranego kontekstu (Projekt vs Global)
     is_project = False
@@ -1252,13 +1267,17 @@ def resolve_skill_source_dir(
             return (norm_p, True)
 
     # 2. Jeśli podano repo_name, znajdź w zarejestrowanych repozytoriach
+    from backend.repositories import resolve_repo_path, ensure_repository_cloned
     repos = get_repositories()
     if repo_name:
         for r in repos:
-            if r.get("name") == repo_name and r.get("path"):
-                r_dir = r.get("path")
+            if r.get("name") == repo_name:
+                r_dir = resolve_repo_path(repo_name, r.get("path"))
+                if (not os.path.exists(r_dir) or not os.listdir(r_dir)) and r.get("url"):
+                    ensure_repository_cloned(r.get("url"), r_dir)
                 if path:
-                    candidate = os.path.join(r_dir, path)
+                    clean_parts = [p for p in path.replace("\\", "/").split("/") if p]
+                    candidate = os.path.join(r_dir, *clean_parts) if clean_parts else r_dir
                     if os.path.isdir(candidate):
                         return (candidate, False)
                     if os.path.isfile(candidate):

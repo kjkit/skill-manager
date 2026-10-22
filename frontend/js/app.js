@@ -143,6 +143,23 @@ async function scanClientProjectSkills(dirHandle) {
 
 async function installSkillToClientProject(dirHandle, name, path, repo_name, targetSystem) {
     if (!dirHandle) throw new Error("Brak wybranego katalogu na komputerze klienta.");
+    
+    // Upewnij się, że mamy uprawnienia do zapisu w folderze klienta (wymagane po odświeżeniu strony)
+    if (dirHandle.queryPermission) {
+        try {
+            const perm = await dirHandle.queryPermission({ mode: 'readwrite' });
+            if (perm !== 'granted') {
+                const requested = await dirHandle.requestPermission({ mode: 'readwrite' });
+                if (requested !== 'granted') {
+                    throw new Error("Wymagane uprawnienie do zapisu w folderze na Twoim PC zostało odrzucone.");
+                }
+            }
+        } catch (permErr) {
+            if (permErr.name === 'AbortError') throw permErr;
+            console.warn("Weryfikacja uprawnień folderu:", permErr);
+        }
+    }
+
     const url = `/api/skills/bundle?name=${encodeURIComponent(name)}&path=${encodeURIComponent(path || '')}&repo_name=${encodeURIComponent(repo_name || '')}`;
     const res = await fetch(url);
     if (!res.ok) {
@@ -2139,9 +2156,14 @@ async function handleSkillAction(name, path, repo_name, btn, action, targetLocat
                 url += `&project_path=${encodeURIComponent(targetProjPath)}`;
             }
             const res = await fetch(url, { method: 'POST' });
-            const data = await res.json();
+            let data = {};
+            try {
+                data = await res.json();
+            } catch (jsonErr) {
+                data = { detail: `Błąd odpowiedzi serwera (HTTP ${res.status})` };
+            }
             
-            if (data.status === 'success') {
+            if (res.ok && data.status === 'success') {
                 if (data.adapter) {
                     if (data.adapter.available) {
                         console.info(`%c[AgentsSkillsManager] [Adaptacja AI] Agent CLI jest DOSTĘPNY (${data.adapter.engine}): ${data.adapter.message}`, 'color: #10b981; font-weight: bold;');
@@ -2156,12 +2178,19 @@ async function handleSkillAction(name, path, repo_name, btn, action, targetLocat
                 const locStr = targetProjPath ? t('modal.profiles.loc_project') : t('modal.profiles.loc_global');
                 await showCustomAlert(t('dialog.success_title'), t('toast.skill_installed', { name, location: locStr }), 'success');
             } else {
-                throw new Error(data.detail || "Error");
+                throw new Error(data.detail || `Błąd instalacji (HTTP ${res.status})`);
             }
         } catch (err) {
             btn.className = 'action-btn error';
             btn.textContent = t('card.error');
-            await showCustomAlert(t('dialog.error_title'), err.message, 'error');
+            let friendlyMsg = err.message || '';
+            if (friendlyMsg === 'Failed to fetch' || err.name === 'TypeError') {
+                const isHttps = window.location.protocol === 'https:';
+                friendlyMsg = isHttps
+                    ? 'Błąd połączenia z serwerem (Failed to fetch). Upewnij się, że serwer na Raspberry Pi działa (systemctl status skill-manager).'
+                    : 'Błąd połączenia z serwerem (Failed to fetch). Serwer może wymagać protokołu HTTPS (https://' + window.location.host + ') lub proces serwera nie jest uruchomiony.';
+            }
+            await showCustomAlert(t('dialog.error_title'), friendlyMsg, 'error');
             setTimeout(() => {
                 renderSkills();
             }, 3000);

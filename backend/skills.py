@@ -590,7 +590,7 @@ def install_skill(name, path, repo_name, targets, project_path=None):
         logger.info(f"Pobieranie repozytorium '{repo_name}' na zadanie przed instalacja skilla '{name}'...")
         ensure_repository_cloned(target_repo_info.get("url"), resolved_repo)
 
-    clean_path_parts = [p for p in (path or "").replace("\\", "/").split("/") if p]
+    clean_path_parts = [p for p in (path or "").replace("\\", "/").split("/") if p and p != "."]
     src = os.path.join(resolved_repo, *clean_path_parts) if clean_path_parts else resolved_repo
     if not os.path.exists(src):
         for sub in [name, os.path.join("skills", name)]:
@@ -1258,36 +1258,44 @@ def resolve_skill_source_dir(
     Rozwiązuje ścieżkę do katalogu lub pliku źródłowego skilla.
     Zwraca krotkę (ścieżka_do_katalogu_lub_pliku, czy_to_pojedynczy_plik).
     """
-    # 1. Sprawdź, czy 'path' to bezpośrednia ścieżka na dysku
-    if path:
+    # 1. Sprawdź, czy 'path' to bezpośrednia bezwzględna ścieżka na dysku
+    if path and os.path.isabs(path):
         norm_p = os.path.abspath(path)
         if os.path.isdir(norm_p):
             return (norm_p, False)
         elif os.path.isfile(norm_p):
             return (norm_p, True)
 
-    # 2. Jeśli podano repo_name, znajdź w zarejestrowanych repozytoriach
     from backend.repositories import resolve_repo_path, ensure_repository_cloned
     repos = get_repositories()
+
+    # 2. Jeśli podano repo_name, szukaj w tym konkretnym repozytorium
     if repo_name:
         for r in repos:
             if r.get("name") == repo_name:
                 r_dir = resolve_repo_path(repo_name, r.get("path"))
                 if (not os.path.exists(r_dir) or not os.listdir(r_dir)) and r.get("url"):
                     ensure_repository_cloned(r.get("url"), r_dir)
-                if path:
-                    clean_parts = [p for p in path.replace("\\", "/").split("/") if p]
+
+                # Sprawdź podkatalogi: podaną ścieżkę, nazwę skilla, skills/nazwa
+                for sub in [
+                    (path if path and path != "." else ""),
+                    name,
+                    os.path.join("skills", name),
+                    os.path.join("skills", path) if path and path != "." else ""
+                ]:
+                    if not sub:
+                        continue
+                    clean_parts = [p for p in sub.replace("\\", "/").split("/") if p and p != "."]
                     candidate = os.path.join(r_dir, *clean_parts) if clean_parts else r_dir
                     if os.path.isdir(candidate):
                         return (candidate, False)
                     if os.path.isfile(candidate):
                         return (candidate, True)
-                for sub in [name, os.path.join("skills", name)]:
-                    cand = os.path.join(r_dir, sub)
-                    if os.path.isdir(cand):
-                        return (cand, False)
-                    if os.path.isfile(cand):
-                        return (cand, True)
+
+                # Jeśli skill jest w katalogu głównym repozytorium
+                if (path == "." or not path) and os.path.isdir(r_dir):
+                    return (r_dir, False)
 
     # 3. Sprawdź zainstalowane skille
     installed_paths = get_installed_skill_file_paths(name, path, repo_name, project_path)
@@ -1299,25 +1307,20 @@ def resolve_skill_source_dir(
             return (fpath, True)
         return (skill_d, False)
 
-    # 4. Przeszukaj wszystkie zarejestrowane repozytoria
-    for r in repos:
-        r_dir = r.get("path")
-        if not r_dir or not os.path.exists(r_dir):
-            continue
-        if path:
-            candidate = os.path.join(r_dir, path)
-            if os.path.isdir(candidate):
-                return (candidate, False)
-            if os.path.isfile(candidate):
-                return (candidate, True)
-        for sub in [name, os.path.join("skills", name)]:
-            cand = os.path.join(r_dir, sub)
-            if os.path.isdir(cand):
-                return (cand, False)
-            if os.path.isfile(cand):
-                return (cand, True)
+    # 4. Przeszukaj pozostałe repozytoria TYLKO jeśli nie podano konkretnego repo_name
+    if not repo_name:
+        for r in repos:
+            r_dir = resolve_repo_path(r.get("name"), r.get("path"))
+            if not r_dir or not os.path.exists(r_dir):
+                continue
+            for sub in [name, os.path.join("skills", name)]:
+                cand = os.path.join(r_dir, sub)
+                if os.path.isdir(cand):
+                    return (cand, False)
+                if os.path.isfile(cand):
+                    return (cand, True)
 
-    raise FileNotFoundError(f"Nie znaleziono skilla '{name}'.")
+    raise FileNotFoundError(f"Nie znaleziono skilla '{name}' w repozytorium '{repo_name}'.")
 
 def get_skill_bundle_data(
     name: str,
@@ -1334,19 +1337,51 @@ def get_skill_bundle_data(
         content = Path(source_target).read_text(encoding="utf-8", errors="replace")
         files.append({"path": "SKILL.md", "content": content, "is_binary": False})
     else:
+        # Jeśli wewnątrz katalogu głównego znajduje się bezpośredni podkatalog skilla, zawęź do niego
+        for cand_sub in [name, os.path.join("skills", name)]:
+            sub_p = os.path.join(source_target, cand_sub)
+            if os.path.isdir(sub_p) and any(os.path.exists(os.path.join(sub_p, f)) for f in ["SKILL.md", "skill.md"]):
+                source_target = sub_p
+                break
+
+        ignored_dirs = {
+            '.git', '.github', '.claude', '.gemini', 'node_modules', 'venv', 
+            '__pycache__', 'cloned_repos', '.idea', '.vscode', 'dist', 'build', 
+            'target', 'bin', 'obj', '.agent', '.agents'
+        }
+        ignored_exts = {
+            '.blend', '.fbx', '.obj', '.gltf', '.glb', '.bin', '.exe', '.dll', 
+            '.so', '.dylib', '.zip', '.tar', '.gz', '.7z', '.mp4', '.mp3', 
+            '.mov', '.iso', '.dat', '.db', '.sqlite', '.sqlite3'
+        }
+
         for root, dirs, filenames in os.walk(source_target):
-            dirs[:] = [d for d in dirs if d not in ['.git', '.claude', '.gemini', 'node_modules', 'venv', '__pycache__']]
+            dirs[:] = [d for d in dirs if d not in ignored_dirs and not d.startswith('.')]
             for fname in filenames:
+                if fname.startswith('.') and fname != '.skill-identity.json':
+                    continue
+                ext = os.path.splitext(fname)[1].lower()
+                if ext in ignored_exts:
+                    continue
                 full_path = os.path.join(root, fname)
+                try:
+                    # Limit rozmiaru pojedynczego pliku do 1MB (ochrona przed pamięciożernymi payloadami)
+                    if os.path.getsize(full_path) > 1024 * 1024:
+                        continue
+                except OSError:
+                    continue
                 rel_path = os.path.relpath(full_path, start=source_target).replace("\\", "/")
                 try:
                     with open(full_path, "r", encoding="utf-8") as f:
                         content = f.read()
                         files.append({"path": rel_path, "content": content, "is_binary": False})
                 except UnicodeDecodeError:
-                    with open(full_path, "rb") as f:
-                        b64_content = base64.b64encode(f.read()).decode("ascii")
-                        files.append({"path": rel_path, "content": b64_content, "is_binary": True})
+                    try:
+                        with open(full_path, "rb") as f:
+                            b64_content = base64.b64encode(f.read()).decode("ascii")
+                            files.append({"path": rel_path, "content": b64_content, "is_binary": True})
+                    except Exception:
+                        pass
 
     return {
         "name": name,

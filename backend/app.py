@@ -55,6 +55,10 @@ def _background_startup():
 threading.Thread(target=_background_startup, daemon=True).start()
 
 app = FastAPI(title="AgentsSkillsManager")
+@app.get("/favicon.ico", include_in_schema=False)
+def favicon():
+    return Response(status_code=204)
+
 
 app.add_middleware(
     CORSMiddleware,
@@ -64,13 +68,28 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-@app.middleware("http")
-async def add_no_cache_headers(request, call_next):
-    response = await call_next(request)
-    response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
-    response.headers["Pragma"] = "no-cache"
-    response.headers["Expires"] = "0"
-    return response
+class NoCacheMiddleware:
+    """Czysty middleware ASGI eliminujacy blad BaseHTTPMiddleware + TaskGroup (ExceptionGroup) w Starlette."""
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+
+        async def send_wrapper(message):
+            if message["type"] == "http.response.start":
+                headers = list(message.get("headers", []))
+                headers.append((b"cache-control", b"no-store, no-cache, must-revalidate, max-age=0"))
+                headers.append((b"pragma", b"no-cache"))
+                headers.append((b"expires", b"0"))
+                message["headers"] = headers
+            await send(message)
+
+        await self.app(scope, receive, send_wrapper)
+
+app.add_middleware(NoCacheMiddleware)
 
 import sys
 STARTUP_TIMESTAMP = datetime.datetime.now()

@@ -19,7 +19,7 @@ class TestSkillBundleFunctions(unittest.TestCase):
             with open(skill_md, "w", encoding="utf-8") as f:
                 f.write("---\nname: sample-skill\ndescription: Test\n---\n# Test")
             
-            bin_file = os.path.join(skill_dir, "binary.dat")
+            bin_file = os.path.join(skill_dir, "icon.png")
             with open(bin_file, "wb") as f:
                 f.write(b"\x00\x01\x02\x03\xff")
 
@@ -34,7 +34,7 @@ class TestSkillBundleFunctions(unittest.TestCase):
             self.assertIn("# Test", txt_entry["content"])
 
             # Check binary file
-            bin_entry = next(f for f in bundle["files"] if f["path"] == "binary.dat")
+            bin_entry = next(f for f in bundle["files"] if f["path"] == "icon.png")
             self.assertTrue(bin_entry["is_binary"])
             decoded = base64.b64decode(bin_entry["content"])
             self.assertEqual(decoded, b"\x00\x01\x02\x03\xff")
@@ -47,8 +47,8 @@ class TestSkillBundleFunctions(unittest.TestCase):
             with zipfile.ZipFile(BytesIO(zip_bytes)) as zf:
                 names = zf.namelist()
                 self.assertIn("sample-skill/SKILL.md", names)
-                self.assertIn("sample-skill/binary.dat", names)
-                self.assertEqual(zf.read("sample-skill/binary.dat"), b"\x00\x01\x02\x03\xff")
+                self.assertIn("sample-skill/icon.png", names)
+                self.assertEqual(zf.read("sample-skill/icon.png"), b"\x00\x01\x02\x03\xff")
 
     def test_get_skill_bundle_non_existent(self):
         with self.assertRaises(FileNotFoundError):

@@ -4,8 +4,8 @@
 # ==============================================================================
 # System: AgentsSkillsManager
 # Status: PRODUCTION-READY / LIVING SPECIFICATION
-# Ostatnia Aktualizacja: 2026-10-09
-# Wersja Specyfikacji: 2.2.8
+# Ostatnia Aktualizacja: 2026-10-23
+# Wersja Specyfikacji: 2.2.9
 # Rola: Główna Specyfikacja Architektoniczna, Funkcjonalna i Operacyjna
 # ==============================================================================
 
@@ -22,6 +22,15 @@ Niniejszy dokument stanowi **Żywą Specyfikację Projektu (Live Specifications)
    * Wszelkie instalacje pakietów Python, zarządzanie środowiskami wirtualnymi (`venv`) oraz synchronizacja zależności **MUSZĄ** być wykonywane za pomocą ultraszybkiego menedżera `uv` (np. `uv pip install ...`, `uv venv`, `uv run`, `uvx`).
    * Zastosowanie tradycyjnego `pip` jest traktowane jako przestarzałe i dopuszczalne wyłącznie jako awaryjny fallback, gdy `uv` nie jest zainstalowane w środowisku hosta.
 
+6. **Podział Ról Gemini & Lokalny Model LLM (Standard ARCH-LLM-01)**:
+   * **Gemini (Główny Architekt / Analityk / Lead Developer)**:
+     - Przeprowadza dogłębną analizę wymagań, struktury projektu oraz ograniczeń architektonicznych i bezpieczeństwa.
+     - Projektuje rozwiązanie, ustala specyfikację techniczną w standardzie SDD oraz przygotowuje precyzyjne zlecenie implementacyjne (prompt inżynierski) dla lokalnego modelu LLM.
+     - Dokonuje rygorystycznego przeglądu kodu (code review), integruje wygenerowany kod w projekcie oraz uruchamia testy weryfikacyjne.
+   * **Lokalny LLM / LM Studio (Developer Implementacyjny)**:
+     - Wykorzystywany (tam gdzie to technicznie i kontekstowo uzasadnione) jako silnik wykonawczy do pisania i modyfikacji kodu: implementacji algorytmów, funkcji pomocniczych, refaktoryzacji, klas, handlerów czy testów jednostkowych.
+     - Otrzymuje ściśle sprecyzowane kontrakty sygnatur i ograniczenia (z wymogiem `Return ONLY valid, executable Python code without markdown blocks or code fences.` w zadaniach czysto kodowych).
+     - Po zakończeniu każdego zadania przez lokalny model LLM, ZAWSZE rejestrowany i prezentowany jest raport telemetryczny (czas pracy, zużyte tokeny prompt/completion, szybkość tok/s, parametry wykonania).
 ---
 
 ## 2. WIZJA PRODUKTU I ARCHITEKTURA BIZNESOWA

@@ -187,6 +187,9 @@ const TRANSLATIONS = {
         "modal.repo.status_unknown": "Status: Nieznany",
         "modal.repo.open_gh": "Otwórz repozytorium na GitHubie ({url})",
         "modal.repo.local_path": "Ścieżka lokalna: {path}",
+        "modal.repo.last_commit": "Commit:",
+        "modal.repo.no_commit_info": "Brak danych o commitach",
+        "modal.repo.commit_tooltip": "Ostatni commit: {hash}\nData: {date}\nWiadomość: {message}",
 
         // Modal: Skill Crafter
         "modal.crafter.title": "➕ Kreator Nowego Skilla (Skill Crafter)",
@@ -485,6 +488,9 @@ const TRANSLATIONS = {
         "modal.repo.status_unknown": "Status: Unknown",
         "modal.repo.open_gh": "Open repository on GitHub ({url})",
         "modal.repo.local_path": "Local path: {path}",
+        "modal.repo.last_commit": "Commit:",
+        "modal.repo.no_commit_info": "No commit info",
+        "modal.repo.commit_tooltip": "Last commit: {hash}\nDate: {date}\nMessage: {message}",
 
         // Modal: Skill Crafter
         "modal.crafter.title": "➕ Skill Crafter",

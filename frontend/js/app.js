@@ -2584,13 +2584,30 @@ function renderRepositoriesList(repos) {
             snykStatusHtml = `<span style="font-size: 0.7rem; color: var(--text-muted);">${t('modal.repo.status_unknown')}</span>`;
         }
 
+        let lastCommitHtml = '';
+        if (isDownloaded && r.last_commit) {
+            const rawDate = r.last_commit.date || '';
+            const cDate = rawDate ? rawDate.split('T')[0] : '';
+            const cMsg = r.last_commit.message ? escapeHtml(r.last_commit.message) : '';
+            const cRel = r.last_commit.relative ? ` (${escapeHtml(r.last_commit.relative)})` : '';
+            const fullTooltip = `Commit: ${r.last_commit.hash || '-'}\nData: ${rawDate}\nWiadomość: ${cMsg}`;
+            
+            lastCommitHtml = `
+                <span class="repo-commit-badge" style="display: inline-flex; align-items: center; gap: 4px; font-size: 0.7rem; color: #a5b4fc; background: rgba(99, 102, 241, 0.12); border: 1px solid rgba(139, 92, 246, 0.25); border-radius: 6px; padding: 1px 6px; cursor: default;" title="${fullTooltip}">
+                    <svg xmlns="http://www.w3.org/2000/svg" width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><polyline points="12 6 12 12 16 14"></polyline></svg>
+                    <span>${t('modal.repo.last_commit')} <strong style="color: #e0e7ff;">${cDate}</strong>${cRel}</span>
+                </span>
+            `;
+        }
+
         list.innerHTML += `
             <div class="repo-item" style="display: flex; justify-content: space-between; align-items: center; padding: 6px 12px; margin-bottom: 4px; border: 1px solid var(--border-color); border-radius: 8px;" title="${t('modal.repo.local_path', { path: r.path })}">
                 <div class="repo-info" style="display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; margin-right: 12px;">
-                    <div style="display: flex; align-items: center; gap: 8px;">
+                    <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
                         <h4 style="margin: 0; font-size: 0.85rem; color: #fff; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">${r.name}</h4>
                         <span onclick="renameRepositoryPrompt('${r.name.replace(/'/g, "\\'")}')" style="cursor: pointer; font-size: 0.75rem; color: var(--text-muted); opacity: 0.6; transition: opacity 0.2s;" onmouseover="this.style.opacity=1" onmouseout="this.style.opacity=0.6" title="${t('modal.repo.rename_title')}">✏️</span>
                         ${r.stars ? `<span class="repo-stars-badge" title="${t('card.stars_tooltip', { count: r.stars.toLocaleString() })}">⭐ ${formatStars(r.stars)}</span>` : ''}
+                        ${lastCommitHtml}
                     </div>
                     <div style="display: flex; gap: 10px; align-items: center; flex-wrap: wrap;">
                         <a href="${r.url}" target="_blank" rel="noopener noreferrer" class="repo-url-link" style="font-family: var(--font-mono); font-size: 0.7rem; color: #60a5fa; text-decoration: none; display: inline-flex; align-items: center; gap: 4px; max-width: 345px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; transition: color 0.2s;" onmouseover="this.style.color='#93c5fd'; this.style.textDecoration='underline';" onmouseout="this.style.color='#60a5fa'; this.style.textDecoration='none';" title="${t('modal.repo.open_gh', { url: r.url })}">

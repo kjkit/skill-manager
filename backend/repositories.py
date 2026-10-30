@@ -11,6 +11,7 @@ import io
 import shutil
 import logging
 import re
+import time
 from typing import List, Dict, Optional, Union, Tuple, Any
 from backend.config import (
     BASE_DIR, REPO_PATH, REPOS_CONFIG_PATH, REPOS_DIR, 
@@ -151,6 +152,87 @@ def get_remote_github_commit_sha(owner, repo):
         except Exception:
             continue
     return None, None
+
+_REPO_COMMIT_CACHE: Dict[str, Tuple[float, Dict[str, Any]]] = {}
+
+def invalidate_repo_commit_cache(repo_path: Optional[str] = None):
+    """Czyści pamięć podręczną commitów dla danego repozytorium lub wszystkich."""
+    if repo_path:
+        _REPO_COMMIT_CACHE.pop(repo_path, None)
+    else:
+        _REPO_COMMIT_CACHE.clear()
+
+def get_repo_last_commit(repo_path: str) -> Optional[Dict[str, Any]]:
+    """Pobiera informacje o ostatnim commicie dla sklonowanego repozytorium z pamięcią podręczną."""
+    if not repo_path or not os.path.exists(repo_path):
+        return None
+
+    now = time.time()
+    cached = _REPO_COMMIT_CACHE.get(repo_path)
+    if cached and (now - cached[0] < 60.0):
+        return cached[1]
+
+    git_dir = os.path.join(repo_path, ".git")
+    if os.path.exists(git_dir) and is_git_available():
+        try:
+            res = subprocess.run(
+                ["git", "log", "-1", "--format=%cI|%cr|%h|%s"],
+                cwd=repo_path,
+                capture_output=True,
+                text=True,
+                timeout=4,
+                creationflags=CREATE_NO_WINDOW
+            )
+            if res.returncode == 0 and res.stdout.strip():
+                parts = res.stdout.strip().split("|", 3)
+                if len(parts) >= 4:
+                    data = {
+                        "date": parts[0],
+                        "relative": parts[1],
+                        "hash": parts[2],
+                        "message": parts[3]
+                    }
+                    _REPO_COMMIT_CACHE[repo_path] = (now, data)
+                    return data
+        except Exception:
+            pass
+
+    # Fallback: repo_info.json (dla repozytoriów pobranych jako archiwum ZIP)
+    info_file = os.path.join(repo_path, "repo_info.json")
+    if os.path.exists(info_file):
+        try:
+            with open(info_file, "r", encoding="utf-8") as f:
+                info = json.load(f)
+                sha = info.get("commit_sha", "")
+                date_str = info.get("updated_at", "")
+                if sha or date_str:
+                    data = {
+                        "date": date_str or "",
+                        "relative": "",
+                        "hash": sha[:7] if sha else "",
+                        "message": info.get("message", "Aktualizacja z GitHub")
+                    }
+                    _REPO_COMMIT_CACHE[repo_path] = (now, data)
+                    return data
+        except Exception:
+            pass
+
+    # Fallback: czas modyfikacji katalogu
+    try:
+        mtime = os.path.getmtime(repo_path)
+        mtime_dt = datetime.datetime.fromtimestamp(mtime)
+        data = {
+            "date": mtime_dt.isoformat(),
+            "relative": mtime_dt.strftime("%Y-%m-%d"),
+            "hash": "local",
+            "message": "Pobrane lokalnie"
+        }
+        _REPO_COMMIT_CACHE[repo_path] = (now, data)
+        return data
+    except Exception:
+        pass
+
+    return None
 
 # ==============================================================================
 # SEKCJA BEZPIECZEŃSTWA: WYKLUCZENIA ZASOBÓW (SECURITY & ATTACK SURFACE REDUCTION)
@@ -844,12 +926,14 @@ def get_repositories() -> List[Dict[str, Any]]:
             except Exception as e:
                 logger.error(f"Nie udało się zapisać zaktualizowanego {REPOS_CONFIG_PATH}: {e}")
 
-        # 6. W pamięci runtime udostępniamy w pełni rozwiązane ścieżki absolutne oraz gwiazdki
+        # 6. W pamięci runtime udostępniamy w pełni rozwiązane ścieżki absolutne, gwiazdki oraz ostatni commit
         result = []
         for r in repos:
             r_runtime = dict(r)
-            r_runtime["path"] = resolve_repo_path(r_runtime.get("name"), r_runtime.get("path"))
+            resolved_p = resolve_repo_path(r_runtime.get("name"), r_runtime.get("path"))
+            r_runtime["path"] = resolved_p
             r_runtime["stars"] = get_cached_stars_for_repo(r_runtime.get("url", ""))
+            r_runtime["last_commit"] = get_repo_last_commit(resolved_p)
             result.append(r_runtime)
                 
         return result
@@ -1056,6 +1140,7 @@ def update_repository(name):
         
     write_initial_scan_status(repo_path, "scanning")
     threading.Thread(target=run_snyk_scan, args=(repo_path,), daemon=True).start()
+    invalidate_repo_commit_cache(repo_path)
     
     cache_path = VERSIONS_CACHE_PATH
     if os.path.exists(cache_path):

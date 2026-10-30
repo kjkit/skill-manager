@@ -11,6 +11,7 @@ from backend.repositories import (
     resolve_repo_path,
     get_repositories,
     auto_sync_repositories_in_background,
+    get_repo_last_commit,
     SYNC_STATUS,
     DEFAULT_REPOSITORIES
 )
@@ -67,6 +68,23 @@ class TestRepoBootstrap(unittest.TestCase):
         self.assertEqual(mock_ensure_cloned.call_count, 1)
         args, _ = mock_ensure_cloned.call_args
         self.assertEqual(args[0], "https://github.com/sickn33/agentic-awesome-skills.git")
+
+    def test_get_repo_last_commit_none_for_missing(self):
+        """Upewnia się, że funkcja zwraca None dla nieistniejących ścieżek."""
+        res = get_repo_last_commit("non_existent_directory_xyz")
+        self.assertIsNone(res)
+
+    def test_get_repo_last_commit_for_existing_git(self):
+        """Sprawdza czy pobieranie informacji o ostatnim commicie zwraca wymagane pola (date, hash, message)."""
+        repos = get_repositories()
+        cloned_repo = next((r for r in repos if os.path.exists(os.path.join(r.get("path", ""), ".git"))), None)
+        if cloned_repo:
+            info = get_repo_last_commit(cloned_repo["path"])
+            self.assertIsNotNone(info)
+            self.assertIn("date", info)
+            self.assertIn("hash", info)
+            self.assertIn("message", info)
+            self.assertTrue(len(info["hash"]) > 0)
 
 if __name__ == "__main__":
     unittest.main()

@@ -14,6 +14,8 @@ from pathlib import Path
 from backend.config import BASE_DIR, REPO_PATH, CLI_PATH, CLAUDE_PATH, VERSIONS_CACHE_PATH, REPOS_DIR, safe_remove, get_high_level_group, get_skill_categories
 from backend.repositories import get_repositories
 from backend.adapters import adapt_skill_via_cli, register_hooks, unregister_hooks, get_cli_engine
+from backend.skill_identity import SkillIdentity, compute_file_md5
+from backend.installation_targets import get_target_adapter, get_all_target_adapters
 
 logger = logging.getLogger("skills_manager")
 
@@ -704,45 +706,29 @@ def install_skill(name, path, repo_name, targets, project_path=None):
 
     copy_ignore = shutil.ignore_patterns('.git', '.github', 'node_modules', '__pycache__', 'venv', 'snyk_scan.*', '*.log')
 
-    if "gemini" in target_list:
-        os.makedirs(os.path.dirname(dest_skills), exist_ok=True)
-        if os.path.exists(dest_skills):
-            safe_remove(dest_skills)
-        shutil.copytree(src, dest_skills, ignore=copy_ignore)
+    merged_text = None
+    if is_customized and user_custom_content:
+        merged_text = three_way_merge_text(original_base_content, user_custom_content, repo_new_content)
 
-        # Write embedded .skill-identity.json
-        try:
-            with open(os.path.join(dest_skills, ".skill-identity.json"), "w", encoding="utf-8") as f:
-                json.dump(identity_data, f, indent=2, ensure_ascii=False)
-        except Exception:
-            pass
+    skill_identity = SkillIdentity.create(
+        name=name,
+        repo_name=repo_name,
+        path=path,
+        version=version,
+        unique_key=unique_key
+    )
 
-        if is_customized and user_custom_content:
-            merged_text = three_way_merge_text(original_base_content, user_custom_content, repo_new_content)
-            target_md = os.path.join(dest_skills, "SKILL.md")
-            Path(target_md).write_text(merged_text, encoding="utf-8")
-        
-        threading.Thread(target=_async_adapt, args=(dest_skills, name, "gemini"), daemon=True).start()
-        
-    if "claude" in target_list:
-        os.makedirs(os.path.dirname(dest_claude), exist_ok=True)
-        if os.path.exists(dest_claude):
-            safe_remove(dest_claude)
-        shutil.copytree(src, dest_claude, ignore=copy_ignore)
-
-        # Write embedded .skill-identity.json
-        try:
-            with open(os.path.join(dest_claude, ".skill-identity.json"), "w", encoding="utf-8") as f:
-                json.dump(identity_data, f, indent=2, ensure_ascii=False)
-        except Exception:
-            pass
-
-        if is_customized and user_custom_content:
-            merged_text = three_way_merge_text(original_base_content, user_custom_content, repo_new_content)
-            target_md = os.path.join(dest_claude, "SKILL.md")
-            Path(target_md).write_text(merged_text, encoding="utf-8")
-        
-        threading.Thread(target=_async_adapt, args=(dest_claude, name, "claude"), daemon=True).start()
+    for target_key in target_list:
+        adapter = get_target_adapter(target_key)
+        if adapter:
+            adapter.install(
+                src_path=src,
+                skill_name=name,
+                identity=skill_identity,
+                is_customized=is_customized,
+                merged_md_content=merged_text,
+                project_path=project_path
+            )
         
     # Save version metadata
     version = "unknown"
@@ -821,14 +807,10 @@ def uninstall_skill(name, targets, project_path=None, path=None, repo_name=None)
     if dest_legacy and os.path.exists(dest_legacy):
         safe_remove(dest_legacy)
         
-    if "gemini" in target_list:
-        if os.path.exists(dest_skills):
-            safe_remove(dest_skills)
-        unregister_hooks(name, "gemini")
-    if "claude" in target_list:
-        if os.path.exists(dest_claude):
-            safe_remove(dest_claude)
-        unregister_hooks(name, "claude")
+    for target_key in target_list:
+        adapter = get_target_adapter(target_key)
+        if adapter:
+            adapter.uninstall(skill_name=name, project_path=project_path)
         
     meta_paths = []
     if is_project:

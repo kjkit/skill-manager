@@ -1,0 +1,382 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Architecture Review: AgentsSkillsManager</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script type="module">
+    import mermaid from "https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs";
+    mermaid.initialize({ 
+      startOnLoad: true, 
+      theme: "neutral",
+      securityLevel: "loose",
+      fontFamily: "ui-sans-serif, system-ui, sans-serif"
+    });
+  </script>
+  <style>
+    .seam { stroke-dasharray: 4 4; }
+    .leak { stroke: #dc2626 !important; stroke-width: 2px !important; }
+    .deep-card { background: linear-gradient(145deg, #0f172a, #1e293b); }
+  </style>
+</head>
+<body class="bg-stone-50 text-slate-900 font-sans antialiased selection:bg-indigo-100 selection:text-indigo-900">
+  <main class="max-w-5xl mx-auto px-6 py-12 space-y-12">
+
+    <!-- Header -->
+    <header class="border-b border-stone-200 pb-8 space-y-4">
+      <div class="flex flex-col sm:flex-row sm:items-baseline justify-between gap-2">
+        <h1 class="text-3xl font-serif font-bold tracking-tight text-slate-900">Architecture Review</h1>
+        <div class="text-sm font-mono text-stone-500">AgentsSkillsManager &bull; 2026-10-23</div>
+      </div>
+      <p class="text-stone-600 max-w-2xl text-sm leading-relaxed">
+        Deepening opportunities aimed at AI-navigability, high locality, and razor-sharp test surfaces. Evaluated against the deletion test and the principle that the interface is the test surface.
+      </p>
+      <!-- Legend -->
+      <div class="flex flex-wrap items-center gap-6 pt-2 text-xs font-mono text-stone-600 border-t border-stone-100">
+        <div class="flex items-center gap-2">
+          <span class="w-3.5 h-3.5 rounded border border-slate-700 bg-white inline-block"></span>
+          <span>Module</span>
+        </div>
+        <div class="flex items-center gap-2">
+          <span class="w-3.5 h-3.5 rounded bg-slate-900 inline-block"></span>
+          <span>Deep module</span>
+        </div>
+        <div class="flex items-center gap-2">
+          <span class="w-6 border-t-2 border-dashed border-stone-400 inline-block"></span>
+          <span>Seam</span>
+        </div>
+        <div class="flex items-center gap-2">
+          <span class="w-6 border-t-2 border-red-600 inline-block"></span>
+          <span>Leakage across seam</span>
+        </div>
+      </div>
+    </header>
+
+    <!-- Candidates Section -->
+    <section id="candidates" class="space-y-10">
+
+      <!-- Candidate 1 -->
+      <article id="candidate-1" class="bg-white rounded-xl border border-stone-200 shadow-sm p-6 sm:p-8 space-y-6">
+        <div class="flex flex-wrap items-center justify-between gap-3">
+          <h2 class="text-xl font-bold text-slate-900">1. Extract SecOps Scanner from the Shallow Repository Module</h2>
+          <div class="flex items-center gap-2">
+            <span class="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-emerald-100 text-emerald-800">Strong</span>
+            <span class="px-2.5 py-0.5 rounded-full text-xs font-mono bg-stone-100 text-stone-700">ports & adapters</span>
+          </div>
+        </div>
+
+        <div class="font-mono text-xs text-stone-500 bg-stone-50 px-3 py-1.5 rounded border border-stone-200">
+          backend/repositories.py &bull; backend/security.py &bull; backend/app.py
+        </div>
+
+        <!-- Before / After Diagram -->
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <!-- Before -->
+          <div class="rounded-lg border border-red-200 bg-red-50/20 p-4 space-y-2">
+            <div class="text-xs font-mono uppercase tracking-wider text-red-700 font-semibold">Before: Shallow Repository God-Module</div>
+            <pre class="mermaid">
+flowchart TD
+  APP[app.py API Gateway] --> REPO["repositories.py (1331 LOC)"]
+  REPO --> GIT[Git Clone & Checkout]
+  REPO -.leak.-> SNYK["Subprocess Snyk CLI"]
+  REPO -.leak.-> REGEX["Payload Regex Scanner"]
+  REPO -.leak.-> SCANS["ACTIVE_SCANS Lock & State"]
+  REPO --> STARS[GitHub Stars Cache]
+  classDef leak stroke:#dc2626,stroke-width:2px;
+  class SNYK,REGEX,SCANS leak
+            </pre>
+          </div>
+          <!-- After -->
+          <div class="rounded-lg border border-emerald-200 bg-emerald-50/20 p-4 space-y-2">
+            <div class="text-xs font-mono uppercase tracking-wider text-emerald-700 font-semibold">After: Deep Security Scanner Behind Clean Seam</div>
+            <pre class="mermaid">
+flowchart TD
+  APP[app.py API Gateway] --> REPO["Repository Module"]
+  APP -.seam.-> SEC["Deep SecurityScanner Module"]
+  REPO --> GIT[Git Storage & Remote Sync]
+  SEC --> SNYK["Snyk Engine Adapter"]
+  SEC --> STATIC["Static AST & Regex Rules"]
+  SEC --> TRUST["Trust Score Calculator"]
+  classDef deep fill:#0f172a,stroke:#1e293b,color:#f8fafc;
+  class SEC deep
+            </pre>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-6 pt-2">
+          <div class="space-y-3">
+            <div>
+              <span class="text-xs font-bold uppercase tracking-wider text-stone-500 block">Problem</span>
+              <p class="text-sm text-slate-800">
+                The repository module is shallow: Git checkout, atomic config persistence, and relative paths are tangled with Snyk subprocess execution, active scan thread locks, and regex vulnerability matching.
+              </p>
+            </div>
+            <div>
+              <span class="text-xs font-bold uppercase tracking-wider text-stone-500 block">Solution</span>
+              <p class="text-sm text-slate-800">
+                Consolidate vulnerability scanning, threat scoring, and scan orchestration behind a deep `SecurityScanner` module with a simple interface (`scan(path) -> ScanResult`), stripping 300 lines of security code out of `repositories.py`.
+              </p>
+            </div>
+          </div>
+          <div>
+            <span class="text-xs font-bold uppercase tracking-wider text-stone-500 block mb-2">Wins</span>
+            <ul class="text-sm text-slate-700 space-y-1.5 list-disc list-inside">
+              <li>Repositories module shrinks by 300 lines</li>
+              <li>Security logic stops leaking across seams</li>
+              <li>Eliminates lock contention between sync and scans</li>
+              <li>Vulnerabilities testable in pure memory</li>
+              <li>Deletion test: concentrates scanning complexity</li>
+            </ul>
+          </div>
+        </div>
+      </article>
+
+      <!-- Candidate 2 -->
+      <article id="candidate-2" class="bg-white rounded-xl border border-stone-200 shadow-sm p-6 sm:p-8 space-y-6">
+        <div class="flex flex-wrap items-center justify-between gap-3">
+          <h2 class="text-xl font-bold text-slate-900">2. Deepen Installation Targets with Polymorphic Target Adapters</h2>
+          <div class="flex items-center gap-2">
+            <span class="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-emerald-100 text-emerald-800">Strong</span>
+            <span class="px-2.5 py-0.5 rounded-full text-xs font-mono bg-stone-100 text-stone-700">ports & adapters</span>
+          </div>
+        </div>
+
+        <div class="font-mono text-xs text-stone-500 bg-stone-50 px-3 py-1.5 rounded border border-stone-200">
+          backend/skills.py &bull; backend/adapters.py &bull; backend/config.py
+        </div>
+
+        <!-- Before / After Diagram -->
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <!-- Before -->
+          <div class="rounded-lg border border-red-200 bg-red-50/20 p-4 space-y-2">
+            <div class="text-xs font-mono uppercase tracking-wider text-red-700 font-semibold">Before: Inverted Locality & Nested If-Else</div>
+            <pre class="mermaid">
+flowchart TD
+  SKILLS["skills.py: install_skill()"]
+  SKILLS --> B1["if 'gemini' in targets: compute path, write .skill-identity.json"]
+  SKILLS --> B2["if 'claude' in targets: compute path, write .skill-identity.json"]
+  SKILLS --> B3["if is_project: resolve project_path"]
+  SKILLS --> B4["if global: resolve CLI_PATH / user home"]
+  SKILLS -.leak.-> ADAPT["adapt_skill_via_cli()"]
+  classDef leak stroke:#dc2626,stroke-width:2px;
+  class B1,B2,B3,B4 leak
+            </pre>
+          </div>
+          <!-- After -->
+          <div class="rounded-lg border border-emerald-200 bg-emerald-50/20 p-4 space-y-2">
+            <div class="text-xs font-mono uppercase tracking-wider text-emerald-700 font-semibold">After: Single Target Seam with 3 Concrete Adapters</div>
+            <pre class="mermaid">
+flowchart TD
+  SKILLS["skills.py: install_skill()"] --> TARGET["InstallationTarget (Deep Seam)"]
+  TARGET --> AGY["AntigravityTarget Adapter"]
+  TARGET --> CLAUDE["ClaudeTarget Adapter"]
+  TARGET --> WEBFS["WebFSTarget Adapter"]
+  AGY --> D1["Path, Metadata & AI Adapt"]
+  CLAUDE --> D2["Path, Metadata & AI Adapt"]
+  WEBFS --> D3["JSON Bundle Stream"]
+  classDef deep fill:#0f172a,stroke:#1e293b,color:#f8fafc;
+  class TARGET deep
+            </pre>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-6 pt-2">
+          <div class="space-y-3">
+            <div>
+              <span class="text-xs font-bold uppercase tracking-wider text-stone-500 block">Problem</span>
+              <p class="text-sm text-slate-800">
+                `backend/skills.py` (1,416 lines) interleaves path resolution, identity tagging (`.skill-identity.json`), and AI adaptations across ad-hoc branching that is duplicated in install, uninstall, and metadata scanning.
+              </p>
+            </div>
+            <div>
+              <span class="text-xs font-bold uppercase tracking-wider text-stone-500 block">Solution</span>
+              <p class="text-sm text-slate-800">
+                Form a deep `InstallationTarget` module with three concrete adapters: `AntigravityTarget`, `ClaudeTarget`, and `WebFSTarget`, hiding scope resolution and file writing behind `target.install(skill)`.
+              </p>
+            </div>
+          </div>
+          <div>
+            <span class="text-xs font-bold uppercase tracking-wider text-stone-500 block mb-2">Wins</span>
+            <ul class="text-sm text-slate-700 space-y-1.5 list-disc list-inside">
+              <li>Two adapters justify real seam</li>
+              <li>Delete 250 lines of target branching</li>
+              <li>The target interface is the test surface</li>
+              <li>New agent targets added with zero core edits</li>
+              <li>High locality: target rules stay together</li>
+            </ul>
+          </div>
+        </div>
+      </article>
+
+      <!-- Candidate 3 -->
+      <article id="candidate-3" class="bg-white rounded-xl border border-stone-200 shadow-sm p-6 sm:p-8 space-y-6">
+        <div class="flex flex-wrap items-center justify-between gap-3">
+          <h2 class="text-xl font-bold text-slate-900">3. Decompose the 178 KB Monolithic app.js into Deep ES Modules</h2>
+          <div class="flex items-center gap-2">
+            <span class="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-emerald-100 text-emerald-800">Strong</span>
+            <span class="px-2.5 py-0.5 rounded-full text-xs font-mono bg-stone-100 text-stone-700">in-process</span>
+          </div>
+        </div>
+
+        <div class="font-mono text-xs text-stone-500 bg-stone-50 px-3 py-1.5 rounded border border-stone-200">
+          frontend/js/app.js (4,500 lines) &bull; frontend/index.html
+        </div>
+
+        <!-- Before / After Diagram -->
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <!-- Before -->
+          <div class="rounded-lg border border-red-200 bg-red-50/20 p-4 space-y-2">
+            <div class="text-xs font-mono uppercase tracking-wider text-red-700 font-semibold">Before: 4,500 Lines Global Spaghetti</div>
+            <pre class="mermaid">
+flowchart TD
+  GLOBAL["Global Namespace (app.js)"]
+  GLOBAL -.leak.-> C1["Catalog & Search (1100 LOC)"]
+  GLOBAL -.leak.-> C2["WebFS Access API (700 LOC)"]
+  GLOBAL -.leak.-> C3["Batch Queue (600 LOC)"]
+  GLOBAL -.leak.-> C4["SKILL.md Editor (500 LOC)"]
+  GLOBAL -.leak.-> C5["Profiles & Guardrails (800 LOC)"]
+  GLOBAL -.leak.-> C6["Repo Modals & Snyk UI (800 LOC)"]
+  classDef leak stroke:#dc2626,stroke-width:2px;
+  class C1,C2,C3,C4,C5,C6 leak
+            </pre>
+          </div>
+          <!-- After -->
+          <div class="rounded-lg border border-emerald-200 bg-emerald-50/20 p-4 space-y-2">
+            <div class="text-xs font-mono uppercase tracking-wider text-emerald-700 font-semibold">After: 5 Deep Client Modules with Narrow Interfaces</div>
+            <pre class="mermaid">
+flowchart TD
+  APP["index.html (ES Module Entry)"] --> CAT["catalog.js (Search & Cards)"]
+  APP --> FS["fs_store.js (Deep WebFS Seam)"]
+  APP --> BATCH["batch_installer.js (Queue FSM)"]
+  APP --> EDIT["editor.js (SKILL.md Editor)"]
+  CAT -.typed-events.-> BATCH
+  BATCH --> FS
+  classDef deep fill:#0f172a,stroke:#1e293b,color:#f8fafc;
+  class FS,BATCH deep
+            </pre>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-6 pt-2">
+          <div class="space-y-3">
+            <div>
+              <span class="text-xs font-bold uppercase tracking-wider text-stone-500 block">Problem</span>
+              <p class="text-sm text-slate-800">
+                Eight separate domains share mutable globals in a 178 KB file, leading to state leakage between Web File System handles, batch installers, and search ranking filters.
+              </p>
+            </div>
+            <div>
+              <span class="text-xs font-bold uppercase tracking-wider text-stone-500 block">Solution</span>
+              <p class="text-sm text-slate-800">
+                Decompose `app.js` into five native ES modules (`catalog.js`, `fs_store.js`, `batch_installer.js`, `editor.js`, `api_client.js`) with deep interfaces and explicit state seams.
+              </p>
+            </div>
+          </div>
+          <div>
+            <span class="text-xs font-bold uppercase tracking-wider text-stone-500 block mb-2">Wins</span>
+            <ul class="text-sm text-slate-700 space-y-1.5 list-disc list-inside">
+              <li>178 KB monolith split into 5 deep modules</li>
+              <li>WebFS logic isolated from search ranking</li>
+              <li>AI subagents navigate single domain files</li>
+              <li>WebFS testable in mock browser runner</li>
+              <li>High leverage: clean client architecture</li>
+            </ul>
+          </div>
+        </div>
+      </article>
+
+      <!-- Candidate 4 -->
+      <article id="candidate-4" class="bg-white rounded-xl border border-stone-200 shadow-sm p-6 sm:p-8 space-y-6">
+        <div class="flex flex-wrap items-center justify-between gap-3">
+          <h2 class="text-xl font-bold text-slate-900">4. Collapse Embedded HTML Explorer into File System Explorer Module</h2>
+          <div class="flex items-center gap-2">
+            <span class="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-amber-100 text-amber-800">Worth exploring</span>
+            <span class="px-2.5 py-0.5 rounded-full text-xs font-mono bg-stone-100 text-stone-700">local-substitutable</span>
+          </div>
+        </div>
+
+        <div class="font-mono text-xs text-stone-500 bg-stone-50 px-3 py-1.5 rounded border border-stone-200">
+          backend/app.py (lines 497-624) &bull; backend/fs_explorer.py
+        </div>
+
+        <!-- Before / After Diagram -->
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <!-- Before -->
+          <div class="rounded-lg border border-red-200 bg-red-50/20 p-4 space-y-2">
+            <div class="text-xs font-mono uppercase tracking-wider text-red-700 font-semibold">Before: API Gateway Generating Raw HTML Strings</div>
+            <pre class="mermaid">
+flowchart TD
+  ROUTER["app.py: @app.get('/fs/browse')"]
+  ROUTER -.leak.-> H1["Inline raw HTML string concatenation"]
+  ROUTER -.leak.-> H2["Inline CSS styles & SVG breadcrumbs"]
+  ROUTER -.leak.-> H3["Inline path navigation & stat byte formatting"]
+  classDef leak stroke:#dc2626,stroke-width:2px;
+  class H1,H2,H3 leak
+            </pre>
+          </div>
+          <!-- After -->
+          <div class="rounded-lg border border-emerald-200 bg-emerald-50/20 p-4 space-y-2">
+            <div class="text-xs font-mono uppercase tracking-wider text-emerald-700 font-semibold">After: Dedicated FileSystemExplorer Module</div>
+            <pre class="mermaid">
+flowchart TD
+  ROUTER["app.py: @app.get('/fs/browse')"] --> FSE["backend/fs_explorer.py"]
+  FSE --> NAV["Safe Path Traversal & Breadcrumbs"]
+  FSE --> TEMPLATE["frontend/explore_dir.html Template"]
+  classDef deep fill:#0f172a,stroke:#1e293b,color:#f8fafc;
+  class FSE deep
+            </pre>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-6 pt-2">
+          <div class="space-y-3">
+            <div>
+              <span class="text-xs font-bold uppercase tracking-wider text-stone-500 block">Problem</span>
+              <p class="text-sm text-slate-800">
+                The API Gateway module (`app.py`) embeds 130 lines of raw HTML string concatenation and CSS styles inside `explore_path`, mixing route dispatching with presentation markup.
+              </p>
+            </div>
+            <div>
+              <span class="text-xs font-bold uppercase tracking-wider text-stone-500 block">Solution</span>
+              <p class="text-sm text-slate-800">
+                Collapse directory traversal and HTML rendering behind `backend/fs_explorer.py` and template files, keeping `app.py` as a pure route dispatcher.
+              </p>
+            </div>
+          </div>
+          <div>
+            <span class="text-xs font-bold uppercase tracking-wider text-stone-500 block mb-2">Wins</span>
+            <ul class="text-sm text-slate-700 space-y-1.5 list-disc list-inside">
+              <li>app.py stripped of 130 HTML lines</li>
+              <li>Filesystem traversal isolated in one module</li>
+              <li>Path traversal validation strictly centralized</li>
+              <li>API Gateway acts as pure dispatcher</li>
+              <li>Deletion test: clean separation of concerns</li>
+            </ul>
+          </div>
+        </div>
+      </article>
+
+    </section>
+
+    <!-- Top Recommendation -->
+    <section id="top-recommendation" class="deep-card rounded-2xl p-8 sm:p-10 text-white shadow-xl space-y-4">
+      <div class="flex items-center gap-2 text-xs font-mono uppercase tracking-wider text-emerald-400 font-semibold">
+        <span>★ Top Recommendation</span>
+      </div>
+      <h2 class="text-2xl font-serif font-bold text-white">
+        Candidate 1: Extract SecOps Scanner from the Shallow Repository Module
+      </h2>
+      <p class="text-slate-300 text-sm leading-relaxed max-w-3xl">
+        This candidate resolves the active architectural friction that caused recent race conditions and locking deadlocks between background Snyk CLI scans and atomic repository synchronization. Moving Snyk subprocess orchestration, active scan locks, and regex vulnerability matching behind a deep, standalone <code class="text-emerald-300 bg-slate-800 px-1.5 py-0.5 rounded font-mono text-xs">SecurityScanner</code> module establishes a true seam, cuts 300 lines of noise from <code class="text-emerald-300 bg-slate-800 px-1.5 py-0.5 rounded font-mono text-xs">repositories.py</code>, and allows security scans to be verified in pure memory unit tests.
+      </p>
+      <div class="pt-2">
+        <a href="#candidate-1" class="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-semibold text-sm transition-colors">
+          View Candidate 1 &rarr;
+        </a>
+      </div>
+    </section>
+
+  </main>
+</body>
+</html>

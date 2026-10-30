@@ -314,7 +314,21 @@ const TRANSLATIONS = {
         "toast.skill_uninstalled": "Pomyślnie odinstalowano umiejętność '{name}'.",
         "toast.skill_saved": "Pomyślnie zapisano zmiany w pliku SKILL.md dla '{name}'.",
         "toast.batch_progress": "Masowa deinstalacja...",
-        "toast.batch_done": "Pomyślnie odinstalowano {count} umiejętności."
+        "toast.batch_done": "Pomyślnie odinstalowano {count} umiejętności.",
+
+        // Global Onboarding & Badges
+        "modal.global_onboard.title": "🌐 Konfiguracja Globalnych Skilli",
+        "modal.global_onboard.subtitle": "Wykryto brak wybranego projektu lokalnego (Widok globalny)",
+        "modal.global_onboard.desc": "Menedżer działa w trybie globalnym dla wybranego agenta AI (<strong id=\"onboarding-active-system-name\">Google Antigravity</strong>). Aby przeglądarka mogła wyświetlić Twoje zainstalowane skille i zarządzać nimi bez backendu, wskaż swój folder globalny na dysku:",
+        "modal.global_onboard.default_paths_title": "Domyślne lokalizacje w systemie:",
+        "modal.global_onboard.skip_btn": "Pomiń / Użyj widoku serwera",
+        "modal.global_onboard.select_btn": "📁 Wskaż folder globalny",
+        "global.badge_connected": "🌐 Globalny ({sys}): Połączono",
+        "global.badge_not_connected": "⚠️ Globalny ({sys}): Brak dostępu",
+        "global.badge_connect_hint": "Kliknij, aby wskazać folder skilli na dysku",
+        "global.badge_manage_hint": "Kliknij, aby zmienić lub rozłączyć folder globalny",
+        "global.toast_connected": "Pomyślnie połączono z globalnym folderem skilli ({count} znalezionych).",
+        "global.disconnect_confirm": "Czy chcesz rozłączyć dostęp do globalnego folderu dla {sys}?"
     },
 
     en: {
@@ -598,7 +612,21 @@ const TRANSLATIONS = {
         "toast.skill_uninstalled": "Successfully uninstalled skill '{name}'.",
         "toast.skill_saved": "Successfully saved SKILL.md for '{name}'.",
         "toast.batch_progress": "Batch uninstalling...",
-        "toast.batch_done": "Successfully uninstalled {count} skills."
+        "toast.batch_done": "Successfully uninstalled {count} skills.",
+
+        // Global Onboarding & Badges
+        "modal.global_onboard.title": "🌐 Global Skills Configuration",
+        "modal.global_onboard.subtitle": "No local project selected (Global View)",
+        "modal.global_onboard.desc": "The manager is running in global mode for the selected AI agent (<strong id=\"onboarding-active-system-name\">Google Antigravity</strong>). To allow the browser to display and manage your installed skills without a backend, select your global folder on disk:",
+        "modal.global_onboard.default_paths_title": "Default system locations:",
+        "modal.global_onboard.skip_btn": "Skip / Use server view",
+        "modal.global_onboard.select_btn": "📁 Select global folder",
+        "global.badge_connected": "🌐 Global ({sys}): Connected",
+        "global.badge_not_connected": "⚠️ Global ({sys}): No access",
+        "global.badge_connect_hint": "Click to select skills folder on disk",
+        "global.badge_manage_hint": "Click to change or disconnect global folder",
+        "global.toast_connected": "Successfully connected to global skills folder ({count} found).",
+        "global.disconnect_confirm": "Do you want to disconnect global folder access for {sys}?"
     }
 };
 

@@ -245,6 +245,9 @@ def call_lms(
                     print(f"\n{safe_report}\n")
 
             return content
+    except urllib.error.HTTPError as e:
+        err_body = e.read().decode("utf-8", errors="replace")
+        raise RuntimeError(f"Błąd komunikacji z serwerem LM Studio na {endpoint}: {e} -> {err_body}") from e
     except Exception as e:
         raise RuntimeError(f"Błąd komunikacji z serwerem LM Studio na {endpoint}: {e}") from e
 

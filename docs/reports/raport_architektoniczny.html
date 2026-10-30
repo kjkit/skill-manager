@@ -1,0 +1,383 @@
+<!doctype html>
+<html lang="pl">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Przegląd Architektury i Pogłębianie Modułów: AgentsSkillsManager</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script type="module">
+    import mermaid from "https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs";
+    mermaid.initialize({ 
+      startOnLoad: true, 
+      theme: "neutral",
+      securityLevel: "loose",
+      fontFamily: "ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif"
+    });
+  </script>
+  <style>
+    .seam { stroke-dasharray: 4 4; }
+    .leak { stroke: #dc2626 !important; stroke-width: 2px !important; }
+    .deep-card { background: linear-gradient(145deg, #0f172a, #1e293b); }
+  </style>
+</head>
+<body class="bg-stone-50 text-slate-900 font-sans antialiased selection:bg-indigo-100 selection:text-indigo-900">
+  <main class="max-w-5xl mx-auto px-6 py-12 space-y-12">
+
+    <!-- Nagłówek -->
+    <header class="border-b border-stone-200 pb-8 space-y-4">
+      <div class="flex flex-col sm:flex-row sm:items-baseline justify-between gap-2">
+        <h1 class="text-3xl font-serif font-bold tracking-tight text-slate-900">Przegląd Architektury i Pogłębianie Modułów</h1>
+        <div class="text-sm font-mono text-stone-500">AgentsSkillsManager &bull; 2026-10-23</div>
+      </div>
+      <p class="text-stone-600 max-w-2xl text-sm leading-relaxed">
+        Identyfikacja tarcia architektonicznego oraz propozycje przekształcenia płytkich modułów w moduły głębokie. Celem jest wysoka lokalność, maksymalna nawigowalność dla agentów AI oraz zawężenie powierzchni testowej do stabilnych interfejsów.
+      </p>
+      
+      <!-- Legenda pojęć architektonicznych -->
+      <div class="flex flex-wrap items-center gap-6 pt-3 text-xs font-mono text-stone-600 border-t border-stone-100">
+        <div class="flex items-center gap-2">
+          <span class="w-3.5 h-3.5 rounded border border-slate-700 bg-white inline-block"></span>
+          <span>Moduł</span>
+        </div>
+        <div class="flex items-center gap-2">
+          <span class="w-3.5 h-3.5 rounded bg-slate-900 inline-block"></span>
+          <span>Głęboki moduł</span>
+        </div>
+        <div class="flex items-center gap-2">
+          <span class="w-6 border-t-2 border-dashed border-stone-400 inline-block"></span>
+          <span>Szew architektoniczny</span>
+        </div>
+        <div class="flex items-center gap-2">
+          <span class="w-6 border-t-2 border-red-600 inline-block"></span>
+          <span>Wyciek przez szew</span>
+        </div>
+      </div>
+    </header>
+
+    <!-- Sekcja Kandydatów -->
+    <section id="kandydaci" class="space-y-10">
+
+      <!-- Kandydat 1 -->
+      <article id="kandydat-1" class="bg-white rounded-xl border border-stone-200 shadow-sm p-6 sm:p-8 space-y-6">
+        <div class="flex flex-wrap items-center justify-between gap-3">
+          <h2 class="text-xl font-bold text-slate-900">1. Wydzielenie Skanera SecOps z płytkiego modułu Repozytoriów</h2>
+          <div class="flex items-center gap-2">
+            <span class="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-emerald-100 text-emerald-800">Mocna rekomendacja</span>
+            <span class="px-2.5 py-0.5 rounded-full text-xs font-mono bg-stone-100 text-stone-700">ports & adapters</span>
+          </div>
+        </div>
+
+        <div class="font-mono text-xs text-stone-500 bg-stone-50 px-3 py-1.5 rounded border border-stone-200">
+          backend/repositories.py &bull; backend/security.py &bull; backend/app.py
+        </div>
+
+        <!-- Diagram Przed / Po -->
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <!-- Przed -->
+          <div class="rounded-lg border border-red-200 bg-red-50/20 p-4 space-y-2">
+            <div class="text-xs font-mono uppercase tracking-wider text-red-700 font-semibold">Przed: Płytki moduł-bóstwo repositories.py</div>
+            <pre class="mermaid">
+flowchart TD
+  APP[app.py API Gateway] --> REPO["repositories.py (1331 linii)"]
+  REPO --> GIT[Klonowanie i checkout Git]
+  REPO -.wyciek.-> SNYK["Procesy potomne Snyk CLI"]
+  REPO -.wyciek.-> REGEX["Skaner regex payloadów bash"]
+  REPO -.wyciek.-> SCANS["Blokada ACTIVE_SCANS_LOCK"]
+  REPO --> STARS[Pamięć podręczna gwiazdek GitHub]
+  classDef leak stroke:#dc2626,stroke-width:2px;
+  class SNYK,REGEX,SCANS leak
+            </pre>
+          </div>
+          <!-- Po -->
+          <div class="rounded-lg border border-emerald-200 bg-emerald-50/20 p-4 space-y-2">
+            <div class="text-xs font-mono uppercase tracking-wider text-emerald-700 font-semibold">Po: Głęboki moduł SecurityScanner za czystym szwem</div>
+            <pre class="mermaid">
+flowchart TD
+  APP[app.py API Gateway] --> REPO["Moduł Repozytoriów"]
+  APP -.szew.-> SEC["Głęboki moduł SecurityScanner"]
+  REPO --> GIT[Zarządzanie magazynem i stanem Git]
+  SEC --> SNYK["Adapter silnika Snyk CLI"]
+  SEC --> STATIC["Adapter reguł statycznych AST i Regex"]
+  SEC --> TRUST["Kalkulator wskaźnika Trust Score"]
+  classDef deep fill:#0f172a,stroke:#1e293b,color:#f8fafc;
+  class SEC deep
+            </pre>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-6 pt-2">
+          <div class="space-y-3">
+            <div>
+              <span class="text-xs font-bold uppercase tracking-wider text-stone-500 block">Problem</span>
+              <p class="text-sm text-slate-800">
+                Moduł repozytoriów jest płytki: obsługa checkoutu Git i atomowy zapis konfiguracji są splątane z procesami Snyk CLI, muteksami aktywnych skanów i regułami regex, powodując wycieki stanu i rywalizację wątków.
+              </p>
+            </div>
+            <div>
+              <span class="text-xs font-bold uppercase tracking-wider text-stone-500 block">Rozwiązanie</span>
+              <p class="text-sm text-slate-800">
+                Skupienie skanowania podatności i wyliczania Trust Score za głębokim modułem `SecurityScanner` ze zwięzłym interfejsem (`scan(path) -> ScanResult`), zmniejszając `repositories.py` o 300 linii.
+              </p>
+            </div>
+          </div>
+          <div>
+            <span class="text-xs font-bold uppercase tracking-wider text-stone-500 block mb-2">Zyski architektoniczne</span>
+            <ul class="text-sm text-slate-700 space-y-1.5 list-disc list-inside">
+              <li>Moduł repozytoriów chudszy o 300 linii</li>
+              <li>Bezpieczeństwo przestaje wyciekać przez szew</li>
+              <li>Eliminacja blokad wątkowych przy synchronizacji</li>
+              <li>Podatności testowalne w czystej pamięci</li>
+              <li>Test usunięcia: koncentruje logikę audytu</li>
+            </ul>
+          </div>
+        </div>
+      </article>
+
+      <!-- Kandydat 2 -->
+      <article id="kandydat-2" class="bg-white rounded-xl border border-stone-200 shadow-sm p-6 sm:p-8 space-y-6">
+        <div class="flex flex-wrap items-center justify-between gap-3">
+          <h2 class="text-xl font-bold text-slate-900">2. Pogłębienie Modułu Celów Instalacji przez Polimorficzne Adaptery</h2>
+          <div class="flex items-center gap-2">
+            <span class="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-emerald-100 text-emerald-800">Mocna rekomendacja</span>
+            <span class="px-2.5 py-0.5 rounded-full text-xs font-mono bg-stone-100 text-stone-700">ports & adapters</span>
+          </div>
+        </div>
+
+        <div class="font-mono text-xs text-stone-500 bg-stone-50 px-3 py-1.5 rounded border border-stone-200">
+          backend/skills.py &bull; backend/adapters.py &bull; backend/config.py
+        </div>
+
+        <!-- Diagram Przed / Po -->
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <!-- Przed -->
+          <div class="rounded-lg border border-red-200 bg-red-50/20 p-4 space-y-2">
+            <div class="text-xs font-mono uppercase tracking-wider text-red-700 font-semibold">Przed: Odwrócona lokalność i zagnieżdżone If-Else</div>
+            <pre class="mermaid">
+flowchart TD
+  SKILLS["skills.py: install_skill()"]
+  SKILLS --> B1["if 'gemini' in targets: wylicz ścieżkę, zapisz .skill-identity.json"]
+  SKILLS --> B2["if 'claude' in targets: wylicz ścieżkę, zapisz .skill-identity.json"]
+  SKILLS --> B3["if is_project: wylicz project_path"]
+  SKILLS --> B4["if global: wylicz CLI_PATH / profil domowy"]
+  SKILLS -.wyciek.-> ADAPT["adapt_skill_via_cli()"]
+  classDef leak stroke:#dc2626,stroke-width:2px;
+  class B1,B2,B3,B4 leak
+            </pre>
+          </div>
+          <!-- Po -->
+          <div class="rounded-lg border border-emerald-200 bg-emerald-50/20 p-4 space-y-2">
+            <div class="text-xs font-mono uppercase tracking-wider text-emerald-700 font-semibold">Po: Czysty szew InstallationTarget z 3 adapterami</div>
+            <pre class="mermaid">
+flowchart TD
+  SKILLS["skills.py: install_skill()"] --> TARGET["InstallationTarget (Głęboki Szew)"]
+  TARGET --> AGY["Adapter AntigravityTarget"]
+  TARGET --> CLAUDE["Adapter ClaudeTarget"]
+  TARGET --> WEBFS["Adapter WebFSTarget"]
+  AGY --> D1["Ścieżka, metadane i adaptacja AI"]
+  CLAUDE --> D2["Ścieżka, metadane i adaptacja AI"]
+  WEBFS --> D3["Strumień paczki JSON dla przeglądarki"]
+  classDef deep fill:#0f172a,stroke:#1e293b,color:#f8fafc;
+  class TARGET deep
+            </pre>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-6 pt-2">
+          <div class="space-y-3">
+            <div>
+              <span class="text-xs font-bold uppercase tracking-wider text-stone-500 block">Problem</span>
+              <p class="text-sm text-slate-800">
+                Plik `backend/skills.py` (1 416 linii) rozstrzyga ścieżki i znaczniki tożsamości poprzez powielane rozgałęzienia warunkowe w 4 różnych funkcjach, łamiąc zasadę lokalności kodu.
+              </p>
+            </div>
+            <div>
+              <span class="text-xs font-bold uppercase tracking-wider text-stone-500 block">Rozwiązanie</span>
+              <p class="text-sm text-slate-800">
+                Wprowadzenie głębokiego modułu `InstallationTarget` z trzema sprawdzonymi adapterami (`AntigravityTarget`, `ClaudeTarget`, `WebFSTarget`), ukrywając zapis plików za zwięzłym `target.install(skill)`.
+              </p>
+            </div>
+          </div>
+          <div>
+            <span class="text-xs font-bold uppercase tracking-wider text-stone-500 block mb-2">Zyski architektoniczne</span>
+            <ul class="text-sm text-slate-700 space-y-1.5 list-disc list-inside">
+              <li>Dwa adaptery uzasadniają prawdziwy szew</li>
+              <li>Usunięcie 250 linii rozgałęzień celów</li>
+              <li>Interfejs celu jedyną powierzchnią testową</li>
+              <li>Nowy agent AI bez zmian w rdzeniu</li>
+              <li>Wysoka lokalność: zasady celu w adapterze</li>
+            </ul>
+          </div>
+        </div>
+      </article>
+
+      <!-- Kandydat 3 -->
+      <article id="kandydat-3" class="bg-white rounded-xl border border-stone-200 shadow-sm p-6 sm:p-8 space-y-6">
+        <div class="flex flex-wrap items-center justify-between gap-3">
+          <h2 class="text-xl font-bold text-slate-900">3. Dekompozycja monolitycznego pliku app.js (178 KB) na głębokie moduły ES</h2>
+          <div class="flex items-center gap-2">
+            <span class="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-emerald-100 text-emerald-800">Mocna rekomendacja</span>
+            <span class="px-2.5 py-0.5 rounded-full text-xs font-mono bg-stone-100 text-stone-700">in-process</span>
+          </div>
+        </div>
+
+        <div class="font-mono text-xs text-stone-500 bg-stone-50 px-3 py-1.5 rounded border border-stone-200">
+          frontend/js/app.js (4 500 linii, 178 KB) &bull; frontend/index.html
+        </div>
+
+        <!-- Diagram Przed / Po -->
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <!-- Przed -->
+          <div class="rounded-lg border border-red-200 bg-red-50/20 p-4 space-y-2">
+            <div class="text-xs font-mono uppercase tracking-wider text-red-700 font-semibold">Przed: 4 500 linii współdzielących stan globalny</div>
+            <pre class="mermaid">
+flowchart TD
+  GLOBAL["Globalna przestrzeń app.js"]
+  GLOBAL -.wyciek.-> C1["Katalog i wyszukiwanie (1100 LOC)"]
+  GLOBAL -.wyciek.-> C2["WebFS Access API (700 LOC)"]
+  GLOBAL -.wyciek.-> C3["Kolejka instalacji batch (600 LOC)"]
+  GLOBAL -.wyciek.-> C4["Edytor SKILL.md (500 LOC)"]
+  GLOBAL -.wyciek.-> C5["Profile i Guardrails (800 LOC)"]
+  GLOBAL -.wyciek.-> C6["Modale repozytoriów i Snyk (800 LOC)"]
+  classDef leak stroke:#dc2626,stroke-width:2px;
+  class C1,C2,C3,C4,C5,C6 leak
+            </pre>
+          </div>
+          <!-- Po -->
+          <div class="rounded-lg border border-emerald-200 bg-emerald-50/20 p-4 space-y-2">
+            <div class="text-xs font-mono uppercase tracking-wider text-emerald-700 font-semibold">Po: 5 głębokich modułów ES z wąskimi interfejsami</div>
+            <pre class="mermaid">
+flowchart TD
+  APP["index.html (Punkt startowy ES)"] --> CAT["catalog.js (Wyszukiwanie i karty)"]
+  APP --> FS["fs_store.js (Głęboki szew WebFS)"]
+  APP --> BATCH["batch_installer.js (Automat kolejki)"]
+  APP --> EDIT["editor.js (Edytor instrukcji)"]
+  CAT -.zdarzenia.-> BATCH
+  BATCH --> FS
+  classDef deep fill:#0f172a,stroke:#1e293b,color:#f8fafc;
+  class FS,BATCH deep
+            </pre>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-6 pt-2">
+          <div class="space-y-3">
+            <div>
+              <span class="text-xs font-bold uppercase tracking-wider text-stone-500 block">Problem</span>
+              <p class="text-sm text-slate-800">
+                Osiem odrębnych domen biznesowych operuje na wspólnych mutowalnych zmiennych globalnych w pliku o wadze 178 KB, prowadząc do nieprzewidywalnych wycieków stanu i zerowej nawigowalności dla agentów AI.
+              </p>
+            </div>
+            <div>
+              <span class="text-xs font-bold uppercase tracking-wider text-stone-500 block">Rozwiązanie</span>
+              <p class="text-sm text-slate-800">
+                Rozdzielenie `app.js` na 5 natywnych modułów ES (`catalog.js`, `fs_store.js`, `batch_installer.js`, `editor.js`, `api_client.js`) komunikujących się przez zdefiniowane zdarzenia i wąskie interfejsy.
+              </p>
+            </div>
+          </div>
+          <div>
+            <span class="text-xs font-bold uppercase tracking-wider text-stone-500 block mb-2">Zyski architektoniczne</span>
+            <ul class="text-sm text-slate-700 space-y-1.5 list-disc list-inside">
+              <li>Monolit 178 KB podzielony na 5 modułów</li>
+              <li>Logika WebFS odseparowana od wyszukiwania</li>
+              <li>Agenci AI czytają izolowane pliki domenowe</li>
+              <li>Magazyn WebFS testowalny w mock runnerze</li>
+              <li>Duża dźwignia: przejrzysta architektura klienta</li>
+            </ul>
+          </div>
+        </div>
+      </article>
+
+      <!-- Kandydat 4 -->
+      <article id="kandydat-4" class="bg-white rounded-xl border border-stone-200 shadow-sm p-6 sm:p-8 space-y-6">
+        <div class="flex flex-wrap items-center justify-between gap-3">
+          <h2 class="text-xl font-bold text-slate-900">4. Zwinięcie wbudowanego eksploratora HTML do modułu FileSystemExplorer</h2>
+          <div class="flex items-center gap-2">
+            <span class="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-amber-100 text-amber-800">Warte rozważenia</span>
+            <span class="px-2.5 py-0.5 rounded-full text-xs font-mono bg-stone-100 text-stone-700">local-substitutable</span>
+          </div>
+        </div>
+
+        <div class="font-mono text-xs text-stone-500 bg-stone-50 px-3 py-1.5 rounded border border-stone-200">
+          backend/app.py (linie 497–624) &bull; backend/fs_explorer.py
+        </div>
+
+        <!-- Diagram Przed / Po -->
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <!-- Przed -->
+          <div class="rounded-lg border border-red-200 bg-red-50/20 p-4 space-y-2">
+            <div class="text-xs font-mono uppercase tracking-wider text-red-700 font-semibold">Przed: API Gateway sklejający surowy HTML</div>
+            <pre class="mermaid">
+flowchart TD
+  ROUTER["app.py: @app.get('/fs/browse')"]
+  ROUTER -.wyciek.-> H1["Sklejanie surowych łańcuchów HTML w Pythonie"]
+  ROUTER -.wyciek.-> H2["Zaszyte style CSS i ikony SVG"]
+  ROUTER -.wyciek.-> H3["Ręczne formatowanie bajtów i breadcrumbs"]
+  classDef leak stroke:#dc2626,stroke-width:2px;
+  class H1,H2,H3 leak
+            </pre>
+          </div>
+          <!-- Po -->
+          <div class="rounded-lg border border-emerald-200 bg-emerald-50/20 p-4 space-y-2">
+            <div class="text-xs font-mono uppercase tracking-wider text-emerald-700 font-semibold">Po: Dedykowany moduł FileSystemExplorer</div>
+            <pre class="mermaid">
+flowchart TD
+  ROUTER["app.py: @app.get('/fs/browse')"] --> FSE["backend/fs_explorer.py"]
+  FSE --> NAV["Bezpieczna walidacja ścieżek Path Traversal"]
+  FSE --> TEMPLATE["Szablon frontend/explore_dir.html"]
+  classDef deep fill:#0f172a,stroke:#1e293b,color:#f8fafc;
+  class FSE deep
+            </pre>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-6 pt-2">
+          <div class="space-y-3">
+            <div>
+              <span class="text-xs font-bold uppercase tracking-wider text-stone-500 block">Problem</span>
+              <p class="text-sm text-slate-800">
+                Główny moduł API Gateway (`app.py`) skłania się ku płytkości, zawierając 130 linii surowego kodu HTML i wstrzykiwanych stylów CSS wewnątrz funkcji `explore_path`, mieszając routing z prezentacją.
+              </p>
+            </div>
+            <div>
+              <span class="text-xs font-bold uppercase tracking-wider text-stone-500 block">Rozwiązanie</span>
+              <p class="text-sm text-slate-800">
+                Zwinięcie generowania widoków i nawigacji katalogowej za modułem `backend/fs_explorer.py` i szablonami HTML, pozostawiając `app.py` jako czysty dyspozytor żądań HTTP.
+              </p>
+            </div>
+          </div>
+          <div>
+            <span class="text-xs font-bold uppercase tracking-wider text-stone-500 block mb-2">Zyski architektoniczne</span>
+            <ul class="text-sm text-slate-700 space-y-1.5 list-disc list-inside">
+              <li>app.py uwolnione od 130 linii HTML</li>
+              <li>Przechodzenie katalogów w jednym module</li>
+              <li>Centralna walidacja Path Traversal (CWE-22)</li>
+              <li>API Gateway wyłącznie dyspozytorem tras</li>
+              <li>Test usunięcia: czysty podział ról</li>
+            </ul>
+          </div>
+        </div>
+      </article>
+
+    </section>
+
+    <!-- Wiodąca Rekomendacja -->
+    <section id="wiodaca-rekomendacja" class="deep-card rounded-2xl p-8 sm:p-10 text-white shadow-xl space-y-4">
+      <div class="flex items-center gap-2 text-xs font-mono uppercase tracking-wider text-emerald-400 font-semibold">
+        <span>★ Wiodąca Rekomendacja Architektoniczna</span>
+      </div>
+      <h2 class="text-2xl font-serif font-bold text-white">
+        Kandydat 1: Wydzielenie Skanera SecOps z płytkiego modułu Repozytoriów
+      </h2>
+      <p class="text-slate-300 text-sm leading-relaxed max-w-3xl">
+        Ten kandydat bezpośrednio likwiduje krytyczne tarcie architektoniczne, które doprowadziło do ostatnich wyścigów wątków i zakleszczeń muteksów między zadaniami Snyk CLI a atomową synchronizacją repozytoriów. Wydzielenie orkiestracji procesów Snyk, blokad aktywnych skanów i wzorców regex za głęboki moduł <code class="text-emerald-300 bg-slate-800 px-1.5 py-0.5 rounded font-mono text-xs">SecurityScanner</code> ustanawia trwały szew, usuwa ponad 300 linii zbędnego kodu z <code class="text-emerald-300 bg-slate-800 px-1.5 py-0.5 rounded font-mono text-xs">repositories.py</code> i pozwala na testowanie reguł bezpieczeństwa w czystej pamięci bez mockowania systemu Git.
+      </p>
+      <div class="pt-2">
+        <a href="#kandydat-1" class="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-semibold text-sm transition-colors">
+          Zobacz szczegóły Kandydata 1 &rarr;
+        </a>
+      </div>
+    </section>
+
+  </main>
+</body>
+</html>

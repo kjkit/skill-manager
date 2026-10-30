@@ -56,6 +56,9 @@ let clientProjectDirHandle = null;              // Uchwyt do lokalnego katalogu 
 let installedClientProjectSkills = new Set();   // Nazwy skilli zainstalowanych w lokalnym katalogu klienta
 let clientProjectSkillOrigins = {};             // Metadane tożsamości skilli w projekcie klienta: name -> { repo_name, path, unique_key }
 let isClientSideProject = false;                // Czy aktywny kontekst projektowy jest obsługiwany przez przeglądarkę
+let clientGlobalDirHandle = null;               // Uchwyt do globalnego folderu skilli klienta (Web File System Access API)
+let installedClientGlobalSkills = new Set();    // Nazwy skilli wykrytych w globalnym folderze klienta
+let clientGlobalSkillOrigins = {};              // Metadane tożsamości skilli w globalnym folderze: name -> { repo_name, path, unique_key, version }
 
 const FS_DB_NAME = 'AgentsSkillsManagerDB';
 const FS_STORE_NAME = 'dirHandles';
@@ -264,6 +267,175 @@ async function pickClientProjectFolder() {
     } catch (err) {
         if (err.name !== 'AbortError') {
             await showCustomAlert(t('dialog.error_title'), err.message, "error");
+        }
+    }
+}
+
+// ==============================================================================
+// MODUŁ ZARZĄDZANIA WIDOKIEM GLOBALNYM SKILLI I ONBOARDINGIEM (REQ-GLOBAL-VIEW-01)
+// ==============================================================================
+
+function openGlobalOnboardingModal() {
+    const modal = document.getElementById('global-folder-onboarding-modal');
+    if (!modal) return;
+    const sysEl = document.getElementById('onboarding-active-system-name');
+    if (sysEl) {
+        sysEl.textContent = (activeSystem === 'claude') ? 'Claude Code' : 'Google Antigravity';
+    }
+    modal.style.display = 'flex';
+    modal.classList.add('active');
+    updateBodyScrollLock();
+}
+
+function closeGlobalOnboardingModal(skip = false) {
+    const modal = document.getElementById('global-folder-onboarding-modal');
+    if (!modal) return;
+    modal.style.display = 'none';
+    modal.classList.remove('active');
+    updateBodyScrollLock();
+    if (skip) {
+        localStorage.setItem('catalog_dismissed_global_onboarding', 'true');
+    }
+}
+
+function handleGlobalOnboardingBackdrop(event) {
+    if (event.target && event.target.id === 'global-folder-onboarding-modal') {
+        closeGlobalOnboardingModal(false);
+    }
+}
+
+async function requestGlobalFolderAccess() {
+    closeGlobalOnboardingModal(false);
+    if (!('showDirectoryPicker' in window)) {
+        const isEn = typeof getCurrentLanguage === 'function' && getCurrentLanguage() === 'en';
+        await showCustomAlert(
+            t('dialog.warning_title') || 'Uwaga',
+            isEn ? 'Your browser does not support the Web File System Access API. Please use Chrome or Edge.' : 'Twoja przeglądarka nie wspiera Web File System Access API. Użyj Chrome lub Edge.',
+            'warning'
+        );
+        return;
+    }
+
+    try {
+        const dirHandle = await window.showDirectoryPicker({ mode: 'readwrite' });
+        clientGlobalDirHandle = dirHandle;
+        if (typeof FSStore !== 'undefined' && FSStore.saveGlobalHandle) {
+            await FSStore.saveGlobalHandle(activeSystem, dirHandle);
+        }
+        await scanClientGlobalSkills(dirHandle);
+        localStorage.setItem('catalog_has_global_folder_' + activeSystem, 'true');
+        updateProjectStatusBadge();
+        renderSkills();
+        const isEn = typeof getCurrentLanguage === 'function' && getCurrentLanguage() === 'en';
+        const msg = t('global.toast_connected', { count: installedClientGlobalSkills.size }) || 
+                    (isEn ? `Connected to global skills directory (${installedClientGlobalSkills.size} found).` : `Połączono z globalnym folderem skilli (${installedClientGlobalSkills.size} znalezionych).`);
+        await showCustomAlert(t('dialog.success_title') || 'Sukces', msg, 'success');
+    } catch (err) {
+        if (err.name !== 'AbortError') {
+            console.error("Błąd wyboru globalnego folderu:", err);
+            await showCustomAlert(t('dialog.error_title') || 'Błąd', err.message, 'error');
+        }
+    }
+}
+
+async function handleGlobalBadgeClick() {
+    if (projectPath) {
+        await browseProjectFolder();
+        return;
+    }
+
+    if (!clientGlobalDirHandle) {
+        openGlobalOnboardingModal();
+    } else {
+        const sysLabel = (activeSystem === 'claude') ? 'Claude Code' : 'Google Antigravity';
+        const isEn = typeof getCurrentLanguage === 'function' && getCurrentLanguage() === 'en';
+        const confirmMsg = t('global.disconnect_confirm', { sys: sysLabel }) || 
+            (isEn ? `Global skills folder is connected (${clientGlobalDirHandle.name}). Do you want to select a different folder?` : `Folder globalny jest połączony (${clientGlobalDirHandle.name}). Czy chcesz wskazać inny folder?`);
+        
+        const changeFolder = await showCustomConfirm(
+            t('dialog.confirm_title') || 'Potwierdzenie',
+            confirmMsg,
+            'info',
+            isEn ? 'Change folder' : 'Zmień folder',
+            isEn ? 'Disconnect' : 'Rozłącz'
+        );
+
+        if (changeFolder) {
+            await requestGlobalFolderAccess();
+        } else {
+            if (typeof FSStore !== 'undefined' && FSStore.clearGlobalHandle) {
+                await FSStore.clearGlobalHandle(activeSystem);
+            }
+            clientGlobalDirHandle = null;
+            installedClientGlobalSkills.clear();
+            clientGlobalSkillOrigins = {};
+            localStorage.removeItem('catalog_has_global_folder_' + activeSystem);
+            updateProjectStatusBadge();
+            renderSkills();
+        }
+    }
+}
+
+async function scanClientGlobalSkills(dirHandle) {
+    installedClientGlobalSkills.clear();
+    clientGlobalSkillOrigins = {};
+    if (!dirHandle) return;
+
+    if (typeof FSStore !== 'undefined' && FSStore.scanSkillsFromDirectoryHandle) {
+        try {
+            const scanned = await FSStore.scanSkillsFromDirectoryHandle(dirHandle);
+            scanned.forEach(s => {
+                installedClientGlobalSkills.add(s.name);
+                clientGlobalSkillOrigins[s.name] = {
+                    name: s.name,
+                    repo_name: s.repo_name || '',
+                    path: s.path || s.name,
+                    unique_key: s.unique_key || s.name,
+                    version: s.version || '1.0.0'
+                };
+                if (activeSystem === 'claude') {
+                    installedClaude.add(s.name);
+                    if (s.unique_key) installedClaudeKeys.add(s.unique_key);
+                } else {
+                    installedGemini.add(s.name);
+                    if (s.unique_key) installedGeminiKeys.add(s.unique_key);
+                }
+            });
+        } catch (e) {
+            console.warn("Błąd skanowania globalnego folderu skilli:", e);
+        }
+    }
+}
+
+function updateProjectStatusBadge() {
+    const dot = document.getElementById('project-status-dot');
+    const text = document.getElementById('project-status-text');
+    const badge = document.getElementById('project-status-badge');
+    if (!dot || !text) return;
+
+    const sysLabel = (activeSystem === 'claude') ? 'Claude' : 'Agy';
+
+    if (isClientSideProject && clientProjectDirHandle) {
+        dot.style.backgroundColor = '#06b6d4';
+        text.textContent = `💻 Mój PC: ${clientProjectDirHandle.name}`;
+        text.style.color = '#06b6d4';
+        if (badge) badge.title = `Lokalny folder na Twoim komputerze: ${clientProjectDirHandle.name}`;
+    } else if (projectPath) {
+        dot.style.backgroundColor = '#10b981';
+        text.textContent = `Projekt: ${projectPath.split(/[\\/]/).pop()}`;
+        text.style.color = '#10b981';
+        if (badge) badge.title = projectPath;
+    } else {
+        if (clientGlobalDirHandle) {
+            dot.style.backgroundColor = '#10b981';
+            text.textContent = t('global.badge_connected', { sys: sysLabel }) || `🌐 Globalny (${sysLabel}): Połączono`;
+            text.style.color = '#10b981';
+            if (badge) badge.title = t('global.badge_manage_hint') || 'Kliknij, aby zmienić lub rozłączyć folder globalny';
+        } else {
+            dot.style.backgroundColor = '#f59e0b';
+            text.textContent = t('global.badge_not_connected', { sys: sysLabel }) || `⚠️ Globalny (${sysLabel}): Brak dostępu`;
+            text.style.color = '#f59e0b';
+            if (badge) badge.title = t('global.badge_connect_hint') || 'Kliknij, aby wskazać folder skilli na dysku';
         }
     }
 }
@@ -962,6 +1134,28 @@ async function init(forceSkillsReload = false) {
             isClientSideProject = false;
         }
 
+        // Global skills handle and onboarding verification when no project selected
+        if (!projectPath) {
+            if (!clientGlobalDirHandle && typeof FSStore !== 'undefined' && FSStore.getGlobalHandle) {
+                clientGlobalDirHandle = await FSStore.getGlobalHandle(activeSystem);
+            }
+            if (clientGlobalDirHandle) {
+                try {
+                    const perm = await clientGlobalDirHandle.queryPermission({ mode: 'readwrite' });
+                    if (perm === 'granted') {
+                        await scanClientGlobalSkills(clientGlobalDirHandle);
+                    }
+                } catch (e) {
+                    console.warn("Nie można automatycznie odczytać uprawnień folderu globalnego:", e);
+                }
+            } else {
+                const dismissed = localStorage.getItem('catalog_dismissed_global_onboarding');
+                if (!dismissed) {
+                    setTimeout(() => openGlobalOnboardingModal(), 600);
+                }
+            }
+        }
+
         const projectInput = document.getElementById('project-path-input');
         if (projectInput) {
             projectInput.value = projectPath;
@@ -999,30 +1193,11 @@ async function init(forceSkillsReload = false) {
         installedDetails = installedData.installed_details || {};
         
         // Update project status indicator dot/text & clear button in UI
-        const dot = document.getElementById('project-status-dot');
-        const text = document.getElementById('project-status-text');
         const clearBtn = document.getElementById('clear-project-btn');
         if (clearBtn) {
             clearBtn.style.display = projectPath ? 'inline-flex' : 'none';
         }
-        if (dot && text) {
-            if (isClientSideProject && clientProjectDirHandle) {
-                dot.style.backgroundColor = '#06b6d4'; // Cyan for local client PC
-                text.textContent = `💻 Mój PC: ${clientProjectDirHandle.name}`;
-                text.style.color = '#06b6d4';
-                text.title = `Lokalny folder na Twoim komputerze: ${clientProjectDirHandle.name}`;
-            } else if (projectPath) {
-                dot.style.backgroundColor = '#10b981'; // green
-                text.textContent = `Projekt: ${projectPath.split(/[\\/]/).pop()}`;
-                text.style.color = '#10b981';
-                text.title = projectPath;
-            } else {
-                dot.style.backgroundColor = '#64748b'; // grey
-                text.textContent = 'Instalacja globalna';
-                text.style.color = 'var(--text-muted)';
-                text.title = 'Brak aktywnego projektu';
-            }
-        }
+        updateProjectStatusBadge();
         
         try {
             installedMeta = await metaRes.json();
@@ -2299,7 +2474,7 @@ statusBtns.forEach(btn => {
     });
 });
 
-function selectSystem(sys) {
+async function selectSystem(sys) {
     activeSystem = sys;
     localStorage.setItem('catalog_activeSystem', sys);
     
@@ -2311,6 +2486,24 @@ function selectSystem(sys) {
             btn.classList.remove('active');
         }
     });
+
+    if (!projectPath) {
+        if (typeof FSStore !== 'undefined' && FSStore.getGlobalHandle) {
+            clientGlobalDirHandle = await FSStore.getGlobalHandle(sys);
+            if (clientGlobalDirHandle) {
+                try {
+                    const perm = await clientGlobalDirHandle.queryPermission({ mode: 'readwrite' });
+                    if (perm === 'granted') {
+                        await scanClientGlobalSkills(clientGlobalDirHandle);
+                    }
+                } catch (e) {}
+            } else {
+                installedClientGlobalSkills.clear();
+                clientGlobalSkillOrigins = {};
+            }
+        }
+        updateProjectStatusBadge();
+    }
     
     renderSkills();
 }

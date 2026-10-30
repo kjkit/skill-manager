@@ -59,6 +59,8 @@ let isClientSideProject = false;                // Czy aktywny kontekst projekto
 let clientGlobalDirHandle = null;               // Uchwyt do globalnego folderu skilli klienta (Web File System Access API)
 let installedClientGlobalSkills = new Set();    // Nazwy skilli wykrytych w globalnym folderze klienta
 let clientGlobalSkillOrigins = {};              // Metadane tożsamości skilli w globalnym folderze: name -> { repo_name, path, unique_key, version }
+let defaultGlobalPathActive = false;            // Flaga autoryzacji domyślnej ścieżki globalnej systemu AI
+let defaultGlobalPathInfo = null;               // Metadane zwrócone z backendu dla domyślnej ścieżki globalnej
 
 const FS_DB_NAME = 'AgentsSkillsManagerDB';
 const FS_STORE_NAME = 'dirHandles';
@@ -338,19 +340,91 @@ async function requestGlobalFolderAccess() {
     }
 }
 
+async function useDefaultGlobalPath() {
+    const sysLabel = (activeSystem === 'claude') ? 'Claude Code' : 'Google Antigravity';
+    try {
+        const res = await fetch(`/api/system/check_default_global_path?system=${activeSystem}`);
+        if (!res.ok) {
+            throw new Error(`HTTP error ${res.status}`);
+        }
+        const data = await res.json();
+        
+        if (data.exists) {
+            defaultGlobalPathActive = true;
+            defaultGlobalPathInfo = data;
+            isClientSideProject = false;
+            projectPath = null;
+            if (typeof FSStore !== 'undefined' && FSStore.clearProjectHandle) {
+                await FSStore.clearProjectHandle();
+            }
+            clientProjectDirHandle = null;
+            localStorage.setItem('catalog_has_global_folder_' + activeSystem, 'true');
+            localStorage.setItem('catalog_default_global_active_' + activeSystem, 'true');
+            closeGlobalOnboardingModal(false);
+
+            await init();
+            updateProjectStatusBadge();
+            renderSkills();
+
+            const msg = t('modal.global_onboard.default_found_msg', {
+                sys: sysLabel,
+                path: data.path,
+                count: data.skills_count || 0
+            });
+            await showCustomAlert(t('dialog.success_title') || 'Sukces', msg, 'success');
+        } else {
+            const isEn = typeof getCurrentLanguage === 'function' && getCurrentLanguage() === 'en';
+            const createConfirm = await showCustomConfirm(
+                t('modal.global_onboard.default_not_found_title') || (isEn ? 'Folder does not exist' : 'Folder nie istnieje'),
+                t('modal.global_onboard.default_not_found_desc', { path: data.path, sys: sysLabel }) || (isEn ? `The default folder for agent ${sysLabel} does not exist on disk (${data.path}). Do you want to create it now?` : `Domyślny folder dla agenta ${sysLabel} nie istnieje na dysku (${data.path}). Czy chcesz go utworzyć?`),
+                'info',
+                t('modal.global_onboard.create_default_btn') || (isEn ? 'Create folder' : 'Utwórz folder'),
+                t('modal.cancel_btn') || (isEn ? 'Cancel' : 'Anuluj')
+            );
+
+            if (createConfirm) {
+                const createRes = await fetch(`/api/system/create_default_global_path?system=${activeSystem}`, { method: 'POST' });
+                if (!createRes.ok) {
+                    throw new Error(`Failed to create directory: HTTP ${createRes.status}`);
+                }
+                defaultGlobalPathActive = true;
+                defaultGlobalPathInfo = { ...data, exists: true, skills_count: 0, skills: [] };
+                isClientSideProject = false;
+                projectPath = null;
+                localStorage.setItem('catalog_has_global_folder_' + activeSystem, 'true');
+                localStorage.setItem('catalog_default_global_active_' + activeSystem, 'true');
+                closeGlobalOnboardingModal(false);
+
+                await init();
+                updateProjectStatusBadge();
+                renderSkills();
+
+                const successMsg = t('modal.global_onboard.created_success', { sys: sysLabel }) || (isEn ? `Successfully created default global ${sysLabel} folder.` : `Pomyślnie utworzono domyślny folder globalny ${sysLabel}.`);
+                await showCustomAlert(t('dialog.success_title') || 'Sukces', successMsg, 'success');
+            }
+        }
+    } catch (err) {
+        console.error("Error using default global path:", err);
+        await showCustomAlert(t('dialog.error_title') || 'Błąd', err.message || 'Wystąpił błąd podczas sprawdzania ścieżki.', 'error');
+    }
+}
+
 async function handleGlobalBadgeClick() {
     if (projectPath) {
         await browseProjectFolder();
         return;
     }
 
-    if (!clientGlobalDirHandle) {
+    const isConnected = !!(clientGlobalDirHandle || defaultGlobalPathActive || localStorage.getItem('catalog_default_global_active_' + activeSystem) === 'true');
+
+    if (!isConnected) {
         openGlobalOnboardingModal();
     } else {
         const sysLabel = (activeSystem === 'claude') ? 'Claude Code' : 'Google Antigravity';
         const isEn = typeof getCurrentLanguage === 'function' && getCurrentLanguage() === 'en';
+        const folderName = clientGlobalDirHandle ? clientGlobalDirHandle.name : 'Domyślna ścieżka systemowa';
         const confirmMsg = t('global.disconnect_confirm', { sys: sysLabel }) || 
-            (isEn ? `Global skills folder is connected (${clientGlobalDirHandle.name}). Do you want to select a different folder?` : `Folder globalny jest połączony (${clientGlobalDirHandle.name}). Czy chcesz wskazać inny folder?`);
+            (isEn ? `Global skills folder is connected (${folderName}). Do you want to select a different folder?` : `Folder globalny jest połączony (${folderName}). Czy chcesz wskazać inny folder?`);
         
         const changeFolder = await showCustomConfirm(
             t('dialog.confirm_title') || 'Potwierdzenie',
@@ -367,9 +441,12 @@ async function handleGlobalBadgeClick() {
                 await FSStore.clearGlobalHandle(activeSystem);
             }
             clientGlobalDirHandle = null;
+            defaultGlobalPathActive = false;
+            defaultGlobalPathInfo = null;
             installedClientGlobalSkills.clear();
             clientGlobalSkillOrigins = {};
             localStorage.removeItem('catalog_has_global_folder_' + activeSystem);
+            localStorage.removeItem('catalog_default_global_active_' + activeSystem);
             updateProjectStatusBadge();
             renderSkills();
         }
@@ -429,6 +506,12 @@ function updateProjectStatusBadge() {
         if (clientGlobalDirHandle) {
             dot.style.backgroundColor = '#10b981';
             text.textContent = t('global.badge_connected', { sys: sysLabel }) || `🌐 Globalny (${sysLabel}): Połączono`;
+            text.style.color = '#10b981';
+            if (badge) badge.title = t('global.badge_manage_hint') || 'Kliknij, aby zmienić lub rozłączyć folder globalny';
+        } else if (defaultGlobalPathActive || localStorage.getItem('catalog_default_global_active_' + activeSystem) === 'true') {
+            const count = (activeSystem === 'claude') ? (installedClaude ? installedClaude.size : 0) : (installedGemini ? installedGemini.size : 0);
+            dot.style.backgroundColor = '#10b981';
+            text.textContent = t('global.badge_default_connected', { sys: sysLabel, count: count }) || `🌐 Globalny (${sysLabel}): Domyślny (${count})`;
             text.style.color = '#10b981';
             if (badge) badge.title = t('global.badge_manage_hint') || 'Kliknij, aby zmienić lub rozłączyć folder globalny';
         } else {
@@ -2042,6 +2125,90 @@ function getInstalledSkillOrigins() {
 }
 
 // ==============================================================================
+// DEDUPLIKACJA SKILLI MIĘDZY REPOZYTORIAMI (REQ-CAT-DEDUP-02)
+//
+// Reguły biznesowe:
+// 1. Jeśli skill powtarza się w wielu repozytoriach, pozostawiany jest tylko ten
+//    pochodzący z repozytorium z największą liczbą gwiazdek na GitHubie.
+// 2. Jeśli skill powtarza się wewnątrz tego samego repozytorium (np. root vs bundle),
+//    wybierana jest pierwsza napotkana instalacja.
+// 3. Zainstalowane skille mają bezwzględny priorytet – karta zainstalowana pozostaje
+//    widoczna, aby użytkownik mógł nią zarządzać (przeglądać, odinstalować, aktualizować).
+// 4. Jeśli użytkownik wybrał filtr konkretnego repozytorium (currentRepoFilter !== 'all'),
+//    wyświetlane są skille z tego repozytorium z wewnętrzną deduplikacją.
+// ==============================================================================
+function resolveDeduplicatedSkills(rawSkills, installedOrigins = {}, currentRepoFilter = 'all', repoStarsMap = {}) {
+    if (!Array.isArray(rawSkills)) return [];
+
+    if (currentRepoFilter && currentRepoFilter !== 'all') {
+        const repoSkills = rawSkills.filter(s => s.repo_name === currentRepoFilter);
+        const seenInRepo = new Set();
+        const result = [];
+        for (const s of repoSkills) {
+            if (!seenInRepo.has(s.name)) {
+                seenInRepo.add(s.name);
+                result.push(s);
+            }
+        }
+        return result;
+    }
+
+    const groups = new Map();
+    for (const s of rawSkills) {
+        if (!s || !s.name) continue;
+        if (!groups.has(s.name)) {
+            groups.set(s.name, []);
+        }
+        groups.get(s.name).push(s);
+    }
+
+    const deduplicated = [];
+
+    for (const [name, candidates] of groups.entries()) {
+        const origin = installedOrigins ? installedOrigins[name] : null;
+
+        if (origin && origin.repos && origin.repos.size > 0) {
+            let installedCandidate = null;
+            if (origin.uniqueKeys && origin.uniqueKeys.size > 0) {
+                installedCandidate = candidates.find(c => origin.uniqueKeys.has(`${c.repo_name}:${c.path}`));
+            }
+            if (!installedCandidate) {
+                installedCandidate = candidates.find(c => origin.repos.has(c.repo_name));
+            }
+            if (installedCandidate) {
+                deduplicated.push(installedCandidate);
+                continue;
+            }
+        }
+
+        let bestCandidate = candidates[0];
+        let bestStars = (bestCandidate.repo_stars !== undefined && bestCandidate.repo_stars !== null)
+            ? Number(bestCandidate.repo_stars)
+            : (Number(repoStarsMap[bestCandidate.repo_name]) || 0);
+
+        for (let i = 1; i < candidates.length; i++) {
+            const cand = candidates[i];
+            const candStars = (cand.repo_stars !== undefined && cand.repo_stars !== null)
+                ? Number(cand.repo_stars)
+                : (Number(repoStarsMap[cand.repo_name]) || 0);
+
+            if (candStars > bestStars) {
+                bestCandidate = cand;
+                bestStars = candStars;
+            }
+        }
+
+        deduplicated.push(bestCandidate);
+    }
+
+    return deduplicated;
+}
+
+if (typeof window !== 'undefined') {
+    window.resolveDeduplicatedSkills = resolveDeduplicatedSkills;
+}
+
+// ==============================================================================
 // ORKIESTRATOR FILTROWANIA I PROJEKCJI WIDOKU (SINGLE-PASS VIEW PROJECTION)
 //
 // Analiza Wydajnościowa (Performance Optimization):
@@ -2061,21 +2228,15 @@ function filterSkills() {
     currentFilteredSkills = [];
     const searchTokens = searchQuery.trim().toLowerCase().split(/\s+/).filter(Boolean);
     const installedOrigins = getInstalledSkillOrigins();
+    const repoStarsMap = {};
+    (allRepositories || []).forEach(r => {
+        if (r && r.name) repoStarsMap[r.name] = r.stars || 0;
+    });
 
-    skills.forEach(s => {
+    const activeSkillsList = resolveDeduplicatedSkills(skills, installedOrigins, currentRepoFilter, repoStarsMap);
+
+    activeSkillsList.forEach(s => {
         const uniqueKey = `${s.repo_name}:${s.path}`;
-
-        // REQ-CAT-DEDUP-01: Jeśli ten skill jest zainstalowany z określonego repozytorium,
-        // wyświetlamy TYLKO kartę z tego repozytorium, ukrywając duplikaty z innych repozytoriów!
-        const origin = installedOrigins[s.name];
-        if (origin && origin.repos.size > 0) {
-            if (!origin.repos.has(s.repo_name)) {
-                return; // pomijamy ten skill z innego repozytorium
-            }
-            if (origin.uniqueKeys.size > 0 && !origin.uniqueKeys.has(uniqueKey)) {
-                return; // pomijamy zduplikowany bundle wewnątrz tego samego repozytorium
-            }
-        }
 
         (s.groups || []).forEach(g => {
             if (!categoryStats[g]) {

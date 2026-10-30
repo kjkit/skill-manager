@@ -523,13 +523,18 @@ Analiza Architektury Interfejsu Użytkownika (UI Layer Decomposition):
                     </div>
                 </div>
 
-                <div style="display: flex; justify-content: space-between; align-items: center; margin-top: 20px;">
+                <div style="display: flex; justify-content: space-between; align-items: center; margin-top: 20px; gap: 10px; flex-wrap: wrap;">
                     <button class="folder-cancel-btn" onclick="closeGlobalOnboardingModal(true)" data-i18n="modal.global_onboard.skip_btn" style="padding: 8px 16px;">
                         Pomiń / Użyj widoku serwera
                     </button>
-                    <button id="btn-select-global-folder" onclick="requestGlobalFolderAccess()" class="action-btn" style="background: var(--primary-gradient); color: #fff; padding: 10px 22px; border: none; border-radius: 8px; font-weight: 600; cursor: pointer; display: flex; align-items: center; gap: 8px;" data-i18n="modal.global_onboard.select_btn">
-                        📁 Wskaż folder globalny
-                    </button>
+                    <div style="display: flex; gap: 8px; align-items: center;">
+                        <button id="btn-use-default-global-path" onclick="useDefaultGlobalPath()" class="action-btn" style="background: rgba(139, 92, 246, 0.2); border: 1px solid rgba(139, 92, 246, 0.4); color: #c4b5fd; padding: 10px 18px; border-radius: 8px; font-weight: 600; cursor: pointer; display: flex; align-items: center; gap: 6px;" data-i18n="modal.global_onboard.use_default_btn">
+                            ⚡ Użyj domyślnej ścieżki
+                        </button>
+                        <button id="btn-select-global-folder" onclick="requestGlobalFolderAccess()" class="action-btn" style="background: var(--primary-gradient); color: #fff; padding: 10px 22px; border: none; border-radius: 8px; font-weight: 600; cursor: pointer; display: flex; align-items: center; gap: 8px;" data-i18n="modal.global_onboard.select_btn">
+                            📁 Wskaż folder globalny
+                        </button>
+                    </div>
                 </div>
             </div>
         </div>

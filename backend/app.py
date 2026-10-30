@@ -14,9 +14,9 @@ from fastapi.staticfiles import StaticFiles
 logger = logging.getLogger(__name__)
 
 from pydantic import BaseModel
-from typing import Optional, List, Dict, Any, Union
+from typing import Optional, List, Dict, Any, Union, Tuple
 
-from backend.config import BASE_DIR, REPO_PATH, CLI_PATH, FRONTEND_DIR, CREATE_NO_WINDOW
+from backend.config import BASE_DIR, REPO_PATH, CLI_PATH, CLAUDE_PATH, FRONTEND_DIR, CREATE_NO_WINDOW
 from backend.repositories import (
     get_repositories, add_repository, remove_repository, update_repository,
     fetch_all_repositories_stars, auto_sync_repositories_in_background,
@@ -200,6 +200,56 @@ def api_validate_project_path(path: str = Query(...)):
         return {"valid": True, "path": os.path.abspath(path)}
     else:
         return {"valid": False, "reason": "Folder nie istnieje lub nie jest katalogiem."}
+
+@app.get("/api/system/check_default_global_path")
+def api_check_default_global_path(system: str = Query("gemini")):
+    system_clean = (system or "gemini").strip().lower()
+    if system_clean == "claude":
+        target_path = CLAUDE_PATH
+        system_name = "Claude Code"
+    else:
+        target_path = os.path.join(CLI_PATH, "skills")
+        system_name = "Google Antigravity"
+
+    exists = os.path.exists(target_path) and os.path.isdir(target_path)
+    skills = []
+    if exists:
+        try:
+            for item in os.listdir(target_path):
+                if os.path.isdir(os.path.join(target_path, item)):
+                    skills.append(item)
+        except Exception as e:
+            logger.warning("Error reading skills from %s: %s", target_path, e)
+
+    return {
+        "system": system_clean,
+        "system_name": system_name,
+        "path": target_path,
+        "exists": exists,
+        "skills_count": len(skills),
+        "skills": sorted(skills)
+    }
+
+@app.post("/api/system/create_default_global_path")
+def api_create_default_global_path(system: str = Query("gemini")):
+    system_clean = (system or "gemini").strip().lower()
+    if system_clean == "claude":
+        target_path = CLAUDE_PATH
+        system_name = "Claude Code"
+    else:
+        target_path = os.path.join(CLI_PATH, "skills")
+        system_name = "Google Antigravity"
+
+    try:
+        os.makedirs(target_path, exist_ok=True)
+        return {
+            "status": "success",
+            "message": f"Global skills folder ready for {system_name}",
+            "path": target_path,
+            "exists": True
+        }
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Failed to create directory {target_path}: {e}")
 
 def select_folder_native():
     try:

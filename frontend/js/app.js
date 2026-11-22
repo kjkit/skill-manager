@@ -329,12 +329,18 @@ async function uninstallSkillFromClientGlobal(dirHandle, name, targetSystem) {
             if (permErr.name === 'AbortError') throw permErr;
         }
     }
-    try {
-        await dirHandle.removeEntry(name, { recursive: true });
-    } catch (e) {
-        if (e.name !== 'NotFoundError') throw e;
-    }
     const prevOrigin = clientGlobalSkillOrigins[name];
+    const folderCandidates = new Set([name]);
+    if (prevOrigin && prevOrigin.path && !prevOrigin.path.includes('/') && !prevOrigin.path.includes('\\')) {
+        folderCandidates.add(prevOrigin.path);
+    }
+    for (const folderName of folderCandidates) {
+        try {
+            await dirHandle.removeEntry(folderName, { recursive: true });
+        } catch (e) {
+            if (e.name !== 'NotFoundError') throw e;
+        }
+    }
     delete clientGlobalSkillOrigins[name];
     installedClientGlobalSkills.delete(name);
     if (targetSystem === 'claude') {
@@ -729,7 +735,26 @@ function getSkillInstallStatus(s) {
     let isGlobalClaude = installedClaudeKeys.has(uniqueKey);
     let isProjClaude = installedClaudeProjectKeys.has(uniqueKey);
 
+    if (clientGlobalDirHandle) {
+        // W trybie globalnego Web FS klienta źródłem prawdy jest lokalny folder PC, a nie serwer zdalny
+        if (activeSystem === 'gemini') isGlobalGemini = false;
+        else isGlobalClaude = false;
+
+        if (installedClientGlobalSkills.has(s.name)) {
+            const origin = clientGlobalSkillOrigins[s.name];
+            const matchesOrigin = !origin || !origin.repo_name ||
+                (origin.unique_key ? origin.unique_key === uniqueKey : origin.repo_name === s.repo_name);
+            if (matchesOrigin) {
+                if (activeSystem === 'gemini') isGlobalGemini = true;
+                else isGlobalClaude = true;
+            }
+        }
+    }
+
     if (isClientSideProject && clientProjectDirHandle) {
+        if (activeSystem === 'gemini') isProjGemini = false;
+        else isProjClaude = false;
+
         if (installedClientProjectSkills.has(s.name)) {
             const origin = clientProjectSkillOrigins[s.name];
             const matchesOrigin = !origin || !origin.repo_name ||
@@ -1382,6 +1407,33 @@ async function init(forceSkillsReload = false) {
         installedGeminiProjectKeys = new Set(installedData.gemini_project_keys || []);
         installedClaudeProjectKeys = new Set(installedData.claude_project_keys || []);
         installedDetails = installedData.installed_details || {};
+
+        // Gdy aktywny jest lokalny globalny folder Web FS na PC klienta, to on jest źródłem prawdy
+        // dla zainstalowanych skilli globalnych aktywnego systemu (nie mieszamy ze stanem serwera zdalnego).
+        if (clientGlobalDirHandle) {
+            const globalPrefix = activeSystem === 'claude' ? 'claude_global:' : 'gemini_global:';
+            Object.keys(installedDetails).forEach(k => {
+                if (k.startsWith(globalPrefix)) delete installedDetails[k];
+            });
+            if (activeSystem === 'claude') {
+                installedClaude = new Set();
+                installedClaudeKeys = new Set();
+            } else {
+                installedGemini = new Set();
+                installedGeminiKeys = new Set();
+            }
+            for (const name of installedClientGlobalSkills) {
+                const orig = clientGlobalSkillOrigins[name] || {};
+                const ukey = orig.unique_key || (orig.repo_name ? `${orig.repo_name}:${orig.path || name}` : name);
+                if (activeSystem === 'claude') {
+                    installedClaude.add(name);
+                    if (ukey) installedClaudeKeys.add(ukey);
+                } else {
+                    installedGemini.add(name);
+                    if (ukey) installedGeminiKeys.add(ukey);
+                }
+            }
+        }
         
         // Update project status indicator dot/text & clear button in UI
         const clearBtn = document.getElementById('clear-project-btn');
@@ -2330,14 +2382,22 @@ async function handleSkillAction(name, path, repo_name, btn, action, targetLocat
             return;
         }
         
+        const refreshCatalogUINow = () => {
+            renderStats();
+            renderFilters();
+            renderRepoFilters();
+            updateStatusFilterCounts();
+            filterSkills();
+        };
+
         btn.textContent = t('card.uninstalling');
         if (!targetProjPath && clientGlobalDirHandle) {
             try {
                 await uninstallSkillFromClientGlobal(clientGlobalDirHandle, name, activeSystem);
-                btn.className = 'action-btn success';
-                btn.textContent = t('card.removed');
+                delete installedDetails[`${activeSystem}_global:${name}`];
+                refreshCatalogUINow();
                 await showCustomAlert(t('dialog.success_title'), t('toast.skill_uninstalled', { name }), 'success');
-                init();
+                await init();
             } catch (err) {
                 btn.className = 'action-btn error';
                 btn.textContent = t('card.error');
@@ -2351,10 +2411,10 @@ async function handleSkillAction(name, path, repo_name, btn, action, targetLocat
         if (isClientSideProject && clientProjectDirHandle && (targetProjPath === projectPath || (isProj && !isGlobal))) {
             try {
                 await uninstallSkillFromClientProject(clientProjectDirHandle, name, activeSystem);
-                btn.className = 'action-btn success';
-                btn.textContent = t('card.removed');
+                delete installedDetails[`${activeSystem}_project:${name}`];
+                refreshCatalogUINow();
                 await showCustomAlert(t('dialog.success_title'), t('toast.skill_uninstalled', { name }), 'success');
-                init();
+                await init();
             } catch (err) {
                 btn.className = 'action-btn error';
                 btn.textContent = t('card.error');
@@ -2375,11 +2435,29 @@ async function handleSkillAction(name, path, repo_name, btn, action, targetLocat
             const data = await res.json();
             
             if (data.status === 'success') {
-                btn.className = 'action-btn success';
-                btn.textContent = t('card.removed');
-                
+                const ukey = `${repo_name}:${path}`;
+                if (targetProjPath) {
+                    if (activeSystem === 'claude') {
+                        installedClaudeProject.delete(name);
+                        installedClaudeProjectKeys.delete(ukey);
+                    } else {
+                        installedGeminiProject.delete(name);
+                        installedGeminiProjectKeys.delete(ukey);
+                    }
+                    delete installedDetails[`${activeSystem}_project:${name}`];
+                } else {
+                    if (activeSystem === 'claude') {
+                        installedClaude.delete(name);
+                        installedClaudeKeys.delete(ukey);
+                    } else {
+                        installedGemini.delete(name);
+                        installedGeminiKeys.delete(ukey);
+                    }
+                    delete installedDetails[`${activeSystem}_global:${name}`];
+                }
+                refreshCatalogUINow();
                 await showCustomAlert(t('dialog.success_title'), t('toast.skill_uninstalled', { name }), 'success');
-                init();
+                await init();
             } else {
                 throw new Error(data.detail || "Error");
             }

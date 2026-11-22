@@ -223,9 +223,8 @@ def register_hooks(skill_name, target, hooks_config):
     existing[key] = hooks_config
 
     try:
-        os.makedirs(os.path.dirname(hooks_path), exist_ok=True)
-        with open(hooks_path, "w", encoding="utf-8") as f:
-            json.dump(existing, f, indent=2, ensure_ascii=False)
+        from backend.config import atomic_write_json
+        atomic_write_json(hooks_path, existing)
         logger.info(f"Successfully registered hooks for '{skill_name}' in {hooks_path}.")
     except Exception as e:
         logger.error(f"Error saving hooks.json for target {target}: {e}")
@@ -249,8 +248,8 @@ def unregister_hooks(skill_name, target):
         key = f"skill-{skill_name}"
         if key in existing:
             del existing[key]
-            with open(hooks_path, "w", encoding="utf-8") as f:
-                json.dump(existing, f, indent=2, ensure_ascii=False)
+            from backend.config import atomic_write_json
+            atomic_write_json(hooks_path, existing)
             logger.info(f"Successfully unregistered hooks for '{skill_name}' from {hooks_path}.")
     except Exception as e:
         logger.error(f"Error unregistering hooks for target {target}: {e}")

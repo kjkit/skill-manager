@@ -15,31 +15,13 @@ import time
 from typing import List, Dict, Optional, Union, Tuple, Any
 from backend.config import (
     BASE_DIR, REPO_PATH, REPOS_CONFIG_PATH, REPOS_DIR, 
-    VERSIONS_CACHE_PATH, STARS_CACHE_PATH, CREATE_NO_WINDOW, safe_remove, get_resource_path
+    VERSIONS_CACHE_PATH, STARS_CACHE_PATH, CREATE_NO_WINDOW,
+    safe_remove, get_resource_path, atomic_write_json
 )
 
 logger = logging.getLogger(__name__)
 
 _REPOS_LOCK = threading.RLock()
-
-def atomic_write_json(filepath: str, data: Any):
-    """Zapisuje dane JSON w sposób w pełni atomowy (ochrona przed wyścigami wątków i ucięciem pliku)."""
-    dir_name = os.path.dirname(os.path.abspath(filepath))
-    os.makedirs(dir_name, exist_ok=True)
-    tmp_path = os.path.join(dir_name, f".{os.path.basename(filepath)}.tmp.{os.getpid()}_{threading.get_ident()}")
-    try:
-        with open(tmp_path, "w", encoding="utf-8") as f:
-            json.dump(data, f, indent=2, ensure_ascii=False)
-            f.flush()
-            os.fsync(f.fileno())
-        os.replace(tmp_path, filepath)
-    except Exception as e:
-        if os.path.exists(tmp_path):
-            try:
-                os.remove(tmp_path)
-            except Exception:
-                pass
-        raise e
 
 def get_github_repo_stars(owner: str, repo: str) -> Optional[int]:
     """Pobiera liczbę gwiazdek repozytorium z GitHub API z obsługą Rate Limit."""
@@ -70,9 +52,7 @@ def load_stars_cache() -> dict:
 
 def save_stars_cache(cache: dict):
     try:
-        os.makedirs(os.path.dirname(STARS_CACHE_PATH), exist_ok=True)
-        with open(STARS_CACHE_PATH, "w", encoding="utf-8") as f:
-            json.dump(cache, f, indent=2, ensure_ascii=False)
+        atomic_write_json(STARS_CACHE_PATH, cache)
     except Exception:
         pass
 
@@ -154,13 +134,15 @@ def get_remote_github_commit_sha(owner, repo):
     return None, None
 
 _REPO_COMMIT_CACHE: Dict[str, Tuple[float, Dict[str, Any]]] = {}
+_REPO_COMMIT_CACHE_LOCK = threading.Lock()
 
 def invalidate_repo_commit_cache(repo_path: Optional[str] = None):
     """Czyści pamięć podręczną commitów dla danego repozytorium lub wszystkich."""
-    if repo_path:
-        _REPO_COMMIT_CACHE.pop(repo_path, None)
-    else:
-        _REPO_COMMIT_CACHE.clear()
+    with _REPO_COMMIT_CACHE_LOCK:
+        if repo_path:
+            _REPO_COMMIT_CACHE.pop(repo_path, None)
+        else:
+            _REPO_COMMIT_CACHE.clear()
 
 def get_repo_last_commit(repo_path: str) -> Optional[Dict[str, Any]]:
     """Pobiera informacje o ostatnim commicie dla sklonowanego repozytorium z pamięcią podręczną."""
@@ -168,7 +150,8 @@ def get_repo_last_commit(repo_path: str) -> Optional[Dict[str, Any]]:
         return None
 
     now = time.time()
-    cached = _REPO_COMMIT_CACHE.get(repo_path)
+    with _REPO_COMMIT_CACHE_LOCK:
+        cached = _REPO_COMMIT_CACHE.get(repo_path)
     if cached and (now - cached[0] < 60.0):
         return cached[1]
 
@@ -192,7 +175,8 @@ def get_repo_last_commit(repo_path: str) -> Optional[Dict[str, Any]]:
                         "hash": parts[2],
                         "message": parts[3]
                     }
-                    _REPO_COMMIT_CACHE[repo_path] = (now, data)
+                    with _REPO_COMMIT_CACHE_LOCK:
+                        _REPO_COMMIT_CACHE[repo_path] = (now, data)
                     return data
         except Exception:
             pass
@@ -212,7 +196,8 @@ def get_repo_last_commit(repo_path: str) -> Optional[Dict[str, Any]]:
                         "hash": sha[:7] if sha else "",
                         "message": info.get("message", "Aktualizacja z GitHub")
                     }
-                    _REPO_COMMIT_CACHE[repo_path] = (now, data)
+                    with _REPO_COMMIT_CACHE_LOCK:
+                        _REPO_COMMIT_CACHE[repo_path] = (now, data)
                     return data
         except Exception:
             pass
@@ -227,7 +212,8 @@ def get_repo_last_commit(repo_path: str) -> Optional[Dict[str, Any]]:
             "hash": "local",
             "message": "Pobrane lokalnie"
         }
-        _REPO_COMMIT_CACHE[repo_path] = (now, data)
+        with _REPO_COMMIT_CACHE_LOCK:
+            _REPO_COMMIT_CACHE[repo_path] = (now, data)
         return data
     except Exception:
         pass
@@ -688,8 +674,10 @@ def ensure_repository_cloned(url: str, repo_dest: str) -> bool:
                 download_and_extract_github_zip(owner, repo_name_gh, repo_dest, branch=branch or "main")
                 if remote_sha:
                     try:
-                        with open(os.path.join(repo_dest, "repo_info.json"), "w", encoding="utf-8") as f:
-                            json.dump({"commit_sha": remote_sha, "updated_at": datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")}, f, indent=2)
+                        atomic_write_json(
+                            os.path.join(repo_dest, "repo_info.json"),
+                            {"commit_sha": remote_sha, "updated_at": datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")}
+                        )
                     except Exception:
                         pass
                 cloned_ok = True
@@ -709,9 +697,15 @@ SYNC_STATUS = {
     "completed": 0,
     "total": 0
 }
+_SYNC_STATUS_LOCK = threading.Lock()
+
+def _update_sync_status(**kwargs) -> None:
+    with _SYNC_STATUS_LOCK:
+        SYNC_STATUS.update(kwargs)
 
 def get_sync_status() -> dict:
-    return dict(SYNC_STATUS)
+    with _SYNC_STATUS_LOCK:
+        return dict(SYNC_STATUS)
 
 def auto_sync_repositories_in_background():
     """
@@ -747,29 +741,26 @@ def auto_sync_repositories_in_background():
                 missing_defaults.append((r, target_path))
 
     if not missing_defaults:
-        SYNC_STATUS["is_syncing"] = False
+        _update_sync_status(is_syncing=False)
         return
 
-    SYNC_STATUS["is_syncing"] = True
-    SYNC_STATUS["total"] = len(missing_defaults)
-    SYNC_STATUS["completed"] = 0
+    _update_sync_status(is_syncing=True, total=len(missing_defaults), completed=0)
 
     for idx, (r, target_path) in enumerate(missing_defaults):
         repo_name = r.get("name", "repo")
-        SYNC_STATUS["current_repo"] = repo_name
-        SYNC_STATUS["completed"] = idx
+        _update_sync_status(current_repo=repo_name, completed=idx)
         url = r.get("url")
         if url:
-            ensure_repository_cloned(url, target_path)
+            cloned = ensure_repository_cloned(url, target_path)
             try:
-                from backend.skills import invalidate_skills_cache
+                from backend.skills import rebuild_repo_index, invalidate_skills_cache
+                if cloned and os.path.exists(target_path):
+                    rebuild_repo_index(target_path, repo_name)
                 invalidate_skills_cache()
             except Exception:
                 pass
 
-    SYNC_STATUS["completed"] = len(missing_defaults)
-    SYNC_STATUS["is_syncing"] = False
-    SYNC_STATUS["current_repo"] = ""
+    _update_sync_status(completed=len(missing_defaults), is_syncing=False, current_repo="")
     try:
         from backend.skills import invalidate_skills_cache
         invalidate_skills_cache()
@@ -1020,8 +1011,10 @@ def add_repository(url: str, name: Optional[str] = None) -> str:
                     download_and_extract_github_zip(owner, repo_name_gh, repo_dest, branch=branch or "main")
                     if remote_sha:
                         try:
-                            with open(os.path.join(repo_dest, "repo_info.json"), "w", encoding="utf-8") as f:
-                                json.dump({"commit_sha": remote_sha, "updated_at": datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")}, f, indent=2)
+                            atomic_write_json(
+                                os.path.join(repo_dest, "repo_info.json"),
+                                {"commit_sha": remote_sha, "updated_at": datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")}
+                            )
                         except Exception:
                             pass
                 else:
@@ -1046,7 +1039,8 @@ def add_repository(url: str, name: Optional[str] = None) -> str:
         threading.Thread(target=run_snyk_scan, args=(repo_dest,), daemon=True).start()
         
         try:
-            from backend.skills import invalidate_skills_cache
+            from backend.skills import rebuild_repo_index, invalidate_skills_cache
+            rebuild_repo_index(repo_dest, name)
             invalidate_skills_cache()
         except Exception:
             pass
@@ -1140,11 +1134,10 @@ def update_repository(name):
             download_and_extract_github_zip(owner, repo_name_gh, repo_path, branch=branch or "main")
             if remote_sha:
                 try:
-                    with open(info_file, "w", encoding="utf-8") as f:
-                        json.dump({
-                            "commit_sha": remote_sha,
-                            "updated_at": datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-                        }, f, indent=2)
+                    atomic_write_json(info_file, {
+                        "commit_sha": remote_sha,
+                        "updated_at": datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+                    })
                 except Exception:
                     pass
             output_msg = f"Repozytorium '{name}' zostało pomyślnie zaktualizowane (pobrano ZIP z GitHub API)."
@@ -1170,7 +1163,8 @@ def update_repository(name):
             pass
 
     try:
-        from backend.skills import invalidate_skills_cache
+        from backend.skills import rebuild_repo_index, invalidate_skills_cache
+        rebuild_repo_index(repo_path, name)
         invalidate_skills_cache()
     except Exception:
         pass

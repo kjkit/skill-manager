@@ -1,109 +1,21 @@
 const assert = require('assert');
+const {
+    computeInstalledSkillOrigins,
+    resolveDeduplicatedSkills
+} = require('../frontend/js/modules/catalog_utils.js');
 
-// Logika wyekstrahowana bezpośrednio z frontend/js/app.js do testów jednostkowych
-function getInstalledSkillOrigins(installedDetails, clientProjectSkills, clientProjectSkillOrigins, activeSystem, isClientSideProject) {
-    const origins = {};
-
-    // 1. Z serwerowych installedDetails dla aktywnego systemu
-    for (const [key, detail] of Object.entries(installedDetails || {})) {
-        if (!detail || !detail.name || !detail.repo_name) continue;
-        const isCurrentSystem = (activeSystem === 'gemini' && key.startsWith('gemini_')) ||
-                                (activeSystem === 'claude' && key.startsWith('claude_'));
-        if (!isCurrentSystem) continue;
-
-        if (!origins[detail.name]) {
-            origins[detail.name] = { repos: new Set(), uniqueKeys: new Set() };
-        }
-        origins[detail.name].repos.add(detail.repo_name);
-        if (detail.unique_key) {
-            origins[detail.name].uniqueKeys.add(detail.unique_key);
-        }
-    }
-
-    // 2. Z lokalnego projektu na PC klienta (gdy aktywny kontekst Web FS)
-    if (isClientSideProject) {
-        for (const name of clientProjectSkills) {
-            const origin = clientProjectSkillOrigins[name];
-            if (origin && origin.repo_name) {
-                if (!origins[name]) {
-                    origins[name] = { repos: new Set(), uniqueKeys: new Set() };
-                }
-                origins[name].repos.add(origin.repo_name);
-                if (origin.unique_key) {
-                    origins[name].uniqueKeys.add(origin.unique_key);
-                }
-            }
-        }
-    }
-
-    return origins;
-}
-
-function resolveDeduplicatedSkills(rawSkills, installedOrigins = {}, currentRepoFilter = 'all', repoStarsMap = {}) {
-    if (!Array.isArray(rawSkills)) return [];
-
-    if (currentRepoFilter && currentRepoFilter !== 'all') {
-        const repoSkills = rawSkills.filter(s => s.repo_name === currentRepoFilter);
-        const seenInRepo = new Set();
-        const result = [];
-        for (const s of repoSkills) {
-            if (!seenInRepo.has(s.name)) {
-                seenInRepo.add(s.name);
-                result.push(s);
-            }
-        }
-        return result;
-    }
-
-    const groups = new Map();
-    for (const s of rawSkills) {
-        if (!s || !s.name) continue;
-        if (!groups.has(s.name)) {
-            groups.set(s.name, []);
-        }
-        groups.get(s.name).push(s);
-    }
-
-    const deduplicated = [];
-
-    for (const [name, candidates] of groups.entries()) {
-        const origin = installedOrigins ? installedOrigins[name] : null;
-
-        if (origin && origin.repos && origin.repos.size > 0) {
-            let installedCandidate = null;
-            if (origin.uniqueKeys && origin.uniqueKeys.size > 0) {
-                installedCandidate = candidates.find(c => origin.uniqueKeys.has(`${c.repo_name}:${c.path}`));
-            }
-            if (!installedCandidate) {
-                installedCandidate = candidates.find(c => origin.repos.has(c.repo_name));
-            }
-            if (installedCandidate) {
-                deduplicated.push(installedCandidate);
-                continue;
-            }
-        }
-
-        let bestCandidate = candidates[0];
-        let bestStars = (bestCandidate.repo_stars !== undefined && bestCandidate.repo_stars !== null)
-            ? Number(bestCandidate.repo_stars)
-            : (Number(repoStarsMap[bestCandidate.repo_name]) || 0);
-
-        for (let i = 1; i < candidates.length; i++) {
-            const cand = candidates[i];
-            const candStars = (cand.repo_stars !== undefined && cand.repo_stars !== null)
-                ? Number(cand.repo_stars)
-                : (Number(repoStarsMap[cand.repo_name]) || 0);
-
-            if (candStars > bestStars) {
-                bestCandidate = cand;
-                bestStars = candStars;
-            }
-        }
-
-        deduplicated.push(bestCandidate);
-    }
-
-    return deduplicated;
+function getInstalledSkillOrigins(installedDetails, clientProjectSkills, clientProjectSkillOrigins, activeSystem, isClientSideProject, clientGlobalSkills = new Set(), clientGlobalSkillOrigins = {}) {
+    return computeInstalledSkillOrigins({
+        installedDetails,
+        activeSystem,
+        isClientSideProject,
+        clientProjectDirHandle: isClientSideProject ? { name: 'mock-project' } : null,
+        installedClientProjectSkills: clientProjectSkills,
+        clientProjectSkillOrigins,
+        clientGlobalDirHandle: clientGlobalSkills && clientGlobalSkills.size > 0 ? { name: 'mock-global' } : null,
+        installedClientGlobalSkills: clientGlobalSkills,
+        clientGlobalSkillOrigins
+    });
 }
 
 function runTests() {
@@ -208,7 +120,28 @@ function runTests() {
         console.log("  [PASS] Case 6: Fallback na słownik gwiazdek repoStarsMap działa poprawnie");
     }
 
-    console.log("\n>>> Wszystkie testy deduplikacji zakończone sukcesem (6/6 PASS)! <<<");
+    // Case 7: Priorytet skilla zainstalowanego w globalnym folderze Web FS klienta (clientGlobalSkillOrigins)
+    {
+        const catalog = [
+            { name: 'browser-global', repo_name: 'RepoSmall', path: 'skills/browser-global', repo_stars: 10 },
+            { name: 'browser-global', repo_name: 'RepoHuge', path: 'skills/browser-global', repo_stars: 9999 }
+        ];
+        const origins = getInstalledSkillOrigins(
+            {},
+            new Set(),
+            {},
+            'gemini',
+            false,
+            new Set(['browser-global']),
+            { 'browser-global': { repo_name: 'RepoSmall', unique_key: 'RepoSmall:skills/browser-global' } }
+        );
+        const deduplicated = resolveDeduplicatedSkills(catalog, origins, 'all');
+        assert.strictEqual(deduplicated.length, 1);
+        assert.strictEqual(deduplicated[0].repo_name, 'RepoSmall');
+        console.log("  [PASS] Case 7: Globalny uchwyt Web FS (clientGlobalSkillOrigins) zachowuje priorytet");
+    }
+
+    console.log("\n>>> Wszystkie testy deduplikacji zakończone sukcesem (7/7 PASS)! <<<");
 }
 
 runTests();

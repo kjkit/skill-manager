@@ -24,7 +24,7 @@ import uuid
 from pathlib import Path
 from typing import List, Dict, Any, Optional
 
-from backend.config import DATA_DIR, get_resource_path
+from backend.config import DATA_DIR, get_resource_path, atomic_write_json
 from backend.skills import install_skill, load_skills
 
 logger = logging.getLogger(__name__)
@@ -81,8 +81,7 @@ def load_profiles() -> List[Dict[str, Any]]:
 
 def save_profiles(profiles: List[Dict[str, Any]]) -> None:
     try:
-        with open(PROFILES_PATH, "w", encoding="utf-8") as f:
-            json.dump(profiles, f, indent=2, ensure_ascii=False)
+        atomic_write_json(PROFILES_PATH, profiles)
     except Exception as e:
         logger.error("Błąd zapisu profiles.json: %s", e)
 

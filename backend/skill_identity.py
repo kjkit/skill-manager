@@ -16,6 +16,8 @@ import os
 from dataclasses import dataclass, asdict
 from typing import Optional, Dict, Any
 
+from backend.config import atomic_write_json
+
 logger = logging.getLogger(__name__)
 
 
@@ -91,8 +93,7 @@ class SkillIdentity:
         try:
             os.makedirs(folder_path, exist_ok=True)
             id_file = os.path.join(folder_path, ".skill-identity.json")
-            with open(id_file, "w", encoding="utf-8") as f:
-                json.dump(self.to_dict(), f, indent=2, ensure_ascii=False)
+            atomic_write_json(id_file, self.to_dict())
             return True
         except Exception as e:
             logger.warning("Failed to save skill identity to %s: %s", folder_path, e)

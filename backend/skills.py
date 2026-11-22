@@ -11,7 +11,7 @@ import re
 import hashlib
 from typing import Optional, Dict, Any, List
 from pathlib import Path
-from backend.config import BASE_DIR, REPO_PATH, CLI_PATH, CLAUDE_PATH, VERSIONS_CACHE_PATH, REPOS_DIR, safe_remove, sanitize_skill_name, is_safe_subpath, get_high_level_group, get_skill_categories
+from backend.config import BASE_DIR, REPO_PATH, CLI_PATH, CLAUDE_PATH, VERSIONS_CACHE_PATH, REPOS_DIR, safe_remove, sanitize_skill_name, is_safe_subpath, get_high_level_group, get_skill_categories, atomic_write_json
 from backend.repositories import get_repositories
 from backend.adapters import adapt_skill_via_cli, register_hooks, unregister_hooks, get_cli_engine
 from backend.skill_identity import SkillIdentity, compute_file_md5
@@ -179,109 +179,224 @@ def parse_frontmatter_description(content):
 # MODUŁ KATALOGOWANIA I INDEKSOWANIA UMIEJĘTNOŚCI (SKILLS DISCOVERY & INDEXING)
 # ==============================================================================
 
-def scan_repo_skills(repo_path, repo_name):
+INDEX_CACHE_FILENAME = ".skills_index_cache.json"
+
+
+def _compute_skill_analysis_and_mtime(repo_path: str, skill_entry: Dict[str, Any]) -> Dict[str, Any]:
+    """Oblicza mtime, wersję i analizę Trust Score dla pojedynczego skilla podczas budowania indeksu."""
+    from backend.security import analyze_skill_content
+
+    rel_path = skill_entry.get("path", "")
+    full_skill_path = os.path.join(repo_path, rel_path) if rel_path not in ("", ".") else repo_path
+    skill_md = os.path.join(full_skill_path, "SKILL.md")
+    if not os.path.exists(skill_md) and os.path.isdir(full_skill_path):
+        try:
+            for fname in os.listdir(full_skill_path):
+                if fname.lower() == "skill.md":
+                    skill_md = os.path.join(full_skill_path, fname)
+                    break
+        except Exception:
+            pass
+
+    target_path = skill_md if os.path.exists(skill_md) else full_skill_path
+    mtime: Optional[float] = None
+    try:
+        mtime = os.path.getmtime(target_path)
+    except Exception:
+        mtime = None
+
+    if mtime is not None:
+        skill_entry["mtime"] = mtime
+    if "date_added" in skill_entry and skill_entry["date_added"]:
+        skill_entry["version"] = skill_entry["date_added"]
+    elif mtime is not None:
+        skill_entry["version"] = datetime.date.fromtimestamp(mtime).strftime("%Y-%m-%d")
+    else:
+        skill_entry.setdefault("version", "1.0.0")
+
+    sample_content = ""
+    if os.path.exists(skill_md):
+        try:
+            with open(skill_md, "r", encoding="utf-8", errors="ignore") as mf:
+                sample_content = mf.read(4096)
+        except Exception:
+            pass
+    if not sample_content:
+        sample_content = skill_entry.get("description", "")
+
+    sec_res = analyze_skill_content(sample_content, skill_entry.get("name", ""))
+    skill_entry["trust_score"] = sec_res["trust_score"]
+    skill_entry["risk_level"] = sec_res["risk_level"]
+    skill_entry["risk_findings"] = sec_res["findings"]
+    return skill_entry
+
+
+def rebuild_repo_index(repo_path: str, repo_name: str = "") -> List[Dict[str, Any]]:
     """
-    Skanuje repozytorium źródłowe i buduje strukturę katalogową dostępnych umiejętności.
-    
-    Analiza wymagań biznesowych i wydajnościowych (REQ-CAT-01):
-    Repozytoria społecznościowe (np. agentic-awesome-skills) zawierają tysiące podfolderów.
-    Wykonywanie pełnego rekursywnego przeszukiwania drzewa dyskowego (os.walk) przy każdym
-    zapytaniu użytkownika powodowałoby drastyczny spadek responsywności (Disk I/O Bottleneck).
-    
-    Strategia dwutorowa (Two-tier Discovery Strategy):
-    1. Ścieżka optymalizowana (Fast-path): Sprawdzenie obecności 'skills_index.json'. Jeśli istnieje,
-       katalog jest wczytywany natychmiast z prekompilowanego indeksu w czasie O(1).
-    2. Ścieżka dynamiczna (Deep-walk fallback): W przypadku repozytoriów autorskich lub bez indeksu,
-       wykonywany jest rekursywny spacer os.walk z automatycznym parsowaniem frontmatter YAML.
-       
-    Zabezpieczenia i filtracja:
-    - Odrzucanie folderów technicznych (.git, node_modules, cache).
-    - Eliminacja zasobów zablokowanych (get_repo_exclusions) w celu ochrony przed trojanami/exploitami.
+    Buduje lub przebudowuje prekompilowany indeks repozytorium (.skills_index_cache.json)
+    wraz z preobliczonymi metadanymi bezpieczeństwa (trust_score, risk_level, risk_findings)
+    oraz znacznikiem czasu mtime (REQ-CAT-INDEX-01 / MED-02).
+
+    Zapis do osobnego pliku .skills_index_cache.json nie modyfikuje śledzonego przez Git
+    pliku skills_index.json, eliminując konflikty podczas git pull.
     """
     from backend.repositories import get_repo_exclusions
-    exclusions = get_repo_exclusions(repo_name)
-    skills = []
-    skills_dir_exists = os.path.exists(os.path.join(repo_path, "skills")) and os.path.isdir(os.path.join(repo_path, "skills"))
-    index_file = os.path.join(repo_path, "skills_index.json")
-    
-    # Tier 1: Fast-path przez wstępnie przygotowany indeks JSON
-    if skills_dir_exists and os.path.exists(index_file):
+
+    if not repo_path or not os.path.isdir(repo_path):
+        return []
+
+    effective_repo_name = repo_name or os.path.basename(os.path.normpath(repo_path))
+    exclusions = get_repo_exclusions(effective_repo_name)
+    skills: List[Dict[str, Any]] = []
+
+    skills_dir_exists = os.path.isdir(os.path.join(repo_path, "skills"))
+    upstream_index_file = os.path.join(repo_path, "skills_index.json")
+
+    loaded_from_upstream = False
+    if skills_dir_exists and os.path.exists(upstream_index_file):
         try:
-            with open(index_file, "r", encoding="utf-8") as f:
+            with open(upstream_index_file, "r", encoding="utf-8") as f:
                 items = json.load(f)
-                for s in items:
+            if isinstance(items, list):
+                for raw in items:
+                    s = dict(raw)
                     name = s.get("name", "")
                     path = s.get("path", "")
-                    # Bezpieczeństwo: weryfikacja czy wpis w indeksie nie wskazuje na wykluczone narzędzia ofensywne
+                    if not name or not path:
+                        continue
                     if exclusions:
                         parts = [p.lower() for p in path.replace("\\", "/").split("/") if p]
                         if any(any(ex.lower() in p for p in [name.lower()] + parts) for ex in exclusions):
                             continue
-                    s["repo_name"] = repo_name
-                    s["abs_path"] = f"/explore/{repo_name}/{path}"
-                    if name and path:
-                        skills.append(s)
-            return skills
+                    s["repo_name"] = effective_repo_name
+                    s["abs_path"] = f"/explore/{effective_repo_name}/{path}"
+                    _compute_skill_analysis_and_mtime(repo_path, s)
+                    skills.append(s)
+                loaded_from_upstream = True
         except Exception as e:
-            print(f"Error reading index file: {e}")
-            
-    # Tier 2: Deep-walk - dynamiczne przeszukiwanie drzewa katalogów
-    for root, dirs, files in os.walk(repo_path):
-        dirs[:] = [
-            d for d in dirs
-            if d not in ['.git', '.claude', '.gemini', 'node_modules', 'venv', '__pycache__']
-            and (not exclusions or not any(ex.lower() in d.lower() for ex in exclusions))
-        ]
-        
-        skill_md_name = None
-        for f in files:
-            if f.lower() == "skill.md":
-                skill_md_name = f
-                break
-                
-        if skill_md_name:
-            skill_dir = root
-            relative_path = os.path.relpath(skill_dir, repo_path).replace("\\", "/")
-            skill_name = os.path.basename(skill_dir)
-            
-            description = ""
-            skill_md_path = os.path.join(skill_dir, skill_md_name)
-            try:
-                with open(skill_md_path, "r", encoding="utf-8") as f:
-                    content = f.read(8192)
-                    fm_name = parse_frontmatter_name(content)
-                    if fm_name:
-                        skill_name = fm_name
-                    description = parse_frontmatter_description(content)
-                    if not description:
-                        lines = [line.strip() for line in content.split("\n") if line.strip() and not line.startswith("#") and not line.startswith("---")]
-                        if lines:
-                            description = lines[0][:150]
-            except Exception:
-                description = "No description available."
-                
-            if exclusions:
-                parts = [p.lower() for p in relative_path.split("/") if p]
-                if any(any(ex.lower() in p for p in [skill_name.lower()] + parts) for ex in exclusions):
-                    continue
+            logger.warning("Error reading upstream skills_index.json in %s: %s", repo_path, e)
 
-            if relative_path in [".", ""]:
-                category = "general"
-            else:
-                parent_dir = os.path.basename(os.path.dirname(skill_dir))
-                category = parent_dir if parent_dir else "general"
-            
-            skills.append({
-                "id": skill_name,
-                "path": relative_path,
-                "category": category,
-                "name": skill_name,
-                "description": description or f"Specialized skill playbooks for {skill_name}.",
-                "source": "community",
-                "repo_name": repo_name,
-                "abs_path": f"/explore/{repo_name}/{relative_path}"
-            })
+    if not loaded_from_upstream:
+        for root, dirs, files in os.walk(repo_path):
+            dirs[:] = [
+                d for d in dirs
+                if d not in ['.git', '.claude', '.gemini', 'node_modules', 'venv', '__pycache__']
+                and (not exclusions or not any(ex.lower() in d.lower() for ex in exclusions))
+            ]
+
+            skill_md_name = None
+            for f in files:
+                if f.lower() == "skill.md":
+                    skill_md_name = f
+                    break
+
+            if skill_md_name:
+                skill_dir = root
+                relative_path = os.path.relpath(skill_dir, repo_path).replace("\\", "/")
+                skill_name = os.path.basename(skill_dir)
+
+                description = ""
+                skill_md_path = os.path.join(skill_dir, skill_md_name)
+                try:
+                    with open(skill_md_path, "r", encoding="utf-8") as f:
+                        content = f.read(8192)
+                        fm_name = parse_frontmatter_name(content)
+                        if fm_name:
+                            skill_name = fm_name
+                        description = parse_frontmatter_description(content)
+                        if not description:
+                            lines = [
+                                line.strip() for line in content.split("\n")
+                                if line.strip() and not line.startswith("#") and not line.startswith("---")
+                            ]
+                            if lines:
+                                description = lines[0][:150]
+                except Exception:
+                    description = "No description available."
+
+                if exclusions:
+                    parts = [p.lower() for p in relative_path.split("/") if p]
+                    if any(any(ex.lower() in p for p in [skill_name.lower()] + parts) for ex in exclusions):
+                        continue
+
+                if relative_path in [".", ""]:
+                    category = "general"
+                else:
+                    parent_dir = os.path.basename(os.path.dirname(skill_dir))
+                    category = parent_dir if parent_dir else "general"
+
+                entry = {
+                    "id": skill_name,
+                    "path": relative_path,
+                    "category": category,
+                    "name": skill_name,
+                    "description": description or f"Specialized skill playbooks for {skill_name}.",
+                    "source": "community",
+                    "repo_name": effective_repo_name,
+                    "abs_path": f"/explore/{effective_repo_name}/{relative_path}"
+                }
+                _compute_skill_analysis_and_mtime(repo_path, entry)
+                skills.append(entry)
+
+    cache_file = os.path.join(repo_path, INDEX_CACHE_FILENAME)
+    try:
+        atomic_write_json(cache_file, {
+            "schema_version": 2,
+            "repo_name": effective_repo_name,
+            "built_at": datetime.datetime.now().isoformat(),
+            "skills": skills,
+        })
+    except Exception as e:
+        logger.warning("Nie udało się zapisać %s: %s", cache_file, e)
+
     return skills
+
+
+def scan_repo_skills(repo_path, repo_name):
+    """
+    Skanuje repozytorium źródłowe i buduje strukturę katalogową dostępnych umiejętności.
+
+    Strategia wielopoziomowa (REQ-CAT-01 & REQ-CAT-INDEX-01 / MED-02):
+    0. Ultra Fast-path: Odczyt prekompilowanego `.skills_index_cache.json` zawierającego
+       preobliczone `trust_score`, `risk_level`, `risk_findings` oraz `mtime` (zero odczytów SKILL.md).
+    1/2. Fallback: Uruchomienie `rebuild_repo_index()`, które buduje i atomowo zapisuje cache.
+    """
+    from backend.repositories import get_repo_exclusions
+    exclusions = get_repo_exclusions(repo_name)
+    cache_file = os.path.join(repo_path, INDEX_CACHE_FILENAME)
+    upstream_index_file = os.path.join(repo_path, "skills_index.json")
+
+    if os.path.exists(cache_file):
+        try:
+            cache_fresh = True
+            if os.path.exists(upstream_index_file):
+                if os.path.getmtime(upstream_index_file) > os.path.getmtime(cache_file):
+                    cache_fresh = False
+
+            if cache_fresh:
+                with open(cache_file, "r", encoding="utf-8") as f:
+                    payload = json.load(f)
+                items = payload.get("skills") if isinstance(payload, dict) and payload.get("schema_version") == 2 else None
+                if isinstance(items, list):
+                    skills = []
+                    for raw in items:
+                        s = dict(raw)
+                        name = s.get("name", "")
+                        path = s.get("path", "")
+                        if not name or not path:
+                            continue
+                        if exclusions:
+                            parts = [p.lower() for p in path.replace("\\", "/").split("/") if p]
+                            if any(any(ex.lower() in p for p in [name.lower()] + parts) for ex in exclusions):
+                                continue
+                        s["repo_name"] = repo_name
+                        s["abs_path"] = f"/explore/{repo_name}/{path}"
+                        skills.append(s)
+                    return skills
+        except Exception as e:
+            logger.debug("Invalidating corrupted index cache %s: %s", cache_file, e)
+
+    return rebuild_repo_index(repo_path, repo_name)
 
 _SKILLS_CACHE = None
 _SKILLS_CACHE_LOCK = threading.Lock()
@@ -350,10 +465,15 @@ def load_skills(force_reload=False):
             s["vulnerabilities"] = skill_findings.get("findings", [])
             
             cache_key = f"{repo_name}:{s['path']}"
-            version = versions_cache.get(cache_key)
+            version = s.get("version") or versions_cache.get(cache_key)
             if not version:
-                if "date_added" in s:
+                if "date_added" in s and s["date_added"]:
                     version = s["date_added"]
+                elif s.get("mtime") is not None:
+                    try:
+                        version = datetime.date.fromtimestamp(float(s["mtime"])).strftime("%Y-%m-%d")
+                    except Exception:
+                        version = "1.0.0"
                 else:
                     try:
                         full_skill_path = os.path.join(repo_path, s["path"])
@@ -363,28 +483,15 @@ def load_skills(force_reload=False):
                         version = datetime.date.fromtimestamp(mtime).strftime("%Y-%m-%d")
                     except Exception:
                         version = "1.0.0"
+            if cache_key not in versions_cache or versions_cache.get(cache_key) != version:
                 local_versions[cache_key] = version
-                
+
             s["version"] = version
 
-            # Lokalna analiza bezpieczeństwa i Trust Score
-            full_skill_path = os.path.join(repo_path, s.get("path", ""))
-            skill_md = os.path.join(full_skill_path, "SKILL.md")
-            sample_content = ""
-            if os.path.exists(skill_md):
-                try:
-                    with open(skill_md, "r", encoding="utf-8", errors="ignore") as mf:
-                        sample_content = mf.read(4096)
-                except Exception:
-                    pass
-            if not sample_content:
-                sample_content = s.get("description", "")
-
-            from backend.security import analyze_skill_content
-            sec_res = analyze_skill_content(sample_content, s.get("name", ""))
-            s["trust_score"] = sec_res["trust_score"]
-            s["risk_level"] = sec_res["risk_level"]
-            s["risk_findings"] = sec_res["findings"]
+            # Użyj preobliczonej analizy bezpieczeństwa z rebuild_repo_index (MED-02),
+            # z bezpiecznym fallbackiem tylko gdy pola nie zostały wcześniej wyliczone.
+            if "trust_score" not in s or "risk_level" not in s or "risk_findings" not in s:
+                _compute_skill_analysis_and_mtime(repo_path, s)
 
             processed.append(s)
         return processed, local_versions
@@ -407,8 +514,7 @@ def load_skills(force_reload=False):
             
     if cache_updated:
         try:
-            with open(cache_path, "w", encoding="utf-8") as f:
-                json.dump(versions_cache, f, indent=2, ensure_ascii=False)
+            atomic_write_json(cache_path, versions_cache)
         except Exception:
             pass
 
@@ -790,9 +896,7 @@ def install_skill(name, path, repo_name, targets, project_path=None):
 
     for p in set(paths_to_write):
         try:
-            os.makedirs(os.path.dirname(p), exist_ok=True)
-            with open(p, "w", encoding="utf-8") as f:
-                json.dump(meta, f, indent=2, ensure_ascii=False)
+            atomic_write_json(p, meta)
         except Exception as e:
             logger.warning("Nie udało się zapisać metadanych do %s: %s", p, e)
 
@@ -873,8 +977,7 @@ def uninstall_skill(name, targets, project_path=None, path=None, repo_name=None)
                         else:
                             meta[k]["targets"] = new_targets
 
-                with open(m_path, "w", encoding="utf-8") as f:
-                    json.dump(meta, f, indent=2, ensure_ascii=False)
+                atomic_write_json(m_path, meta)
             except Exception as e:
                 logger.warning("Błąd aktualizacji metadanych podczas deinstalacji %s w %s: %s", name, m_path, e)
 
@@ -928,9 +1031,7 @@ def run_skill_metadata_migration(project_path: Optional[str] = None) -> Dict[str
 
     for p in set(global_paths):
         try:
-            os.makedirs(os.path.dirname(p), exist_ok=True)
-            with open(p, "w", encoding="utf-8") as f:
-                json.dump(global_meta, f, indent=2, ensure_ascii=False)
+            atomic_write_json(p, global_meta)
         except Exception as e:
             logger.warning("Błąd zapisu migracji metadanych globalnych do %s: %s", p, e)
 
@@ -981,9 +1082,7 @@ def run_skill_metadata_migration(project_path: Optional[str] = None) -> Dict[str
 
         for p in set(proj_paths):
             try:
-                os.makedirs(os.path.dirname(p), exist_ok=True)
-                with open(p, "w", encoding="utf-8") as f:
-                    json.dump(proj_meta, f, indent=2, ensure_ascii=False)
+                atomic_write_json(p, proj_meta)
             except Exception as e:
                 logger.warning("Błąd zapisu migracji metadanych projektu do %s: %s", p, e)
 
@@ -1214,9 +1313,7 @@ def save_installed_skill_content(
 
     for p in set(paths_to_write):
         try:
-            os.makedirs(os.path.dirname(p), exist_ok=True)
-            with open(p, "w", encoding="utf-8") as f:
-                json.dump(meta, f, indent=2, ensure_ascii=False)
+            atomic_write_json(p, meta)
         except Exception as e:
             logger.warning("Nie udało się zapisać metadanych do %s: %s", p, e)
             
@@ -1297,9 +1394,7 @@ category: {category.strip()}
         "original_base_content": skill_content
     }
     try:
-        os.makedirs(os.path.dirname(meta_path), exist_ok=True)
-        with open(meta_path, "w", encoding="utf-8") as f:
-            json.dump(meta, f, indent=2, ensure_ascii=False)
+        atomic_write_json(meta_path, meta)
     except Exception as e:
         logger.warning("Nie udało się zapisać metadanych dla custom skill: %s", e)
 

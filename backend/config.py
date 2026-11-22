@@ -1,12 +1,14 @@
 from __future__ import annotations
+import json
 import os
 import re
 import shutil
 import stat
 import sys
 import subprocess
+import threading
 from pathlib import Path
-from typing import List, Union
+from typing import Any, List, Union
 
 CREATE_NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000) if sys.platform == "win32" else 0
 
@@ -121,6 +123,27 @@ def sanitize_skill_name(name: str) -> str:
     if not cleaned or cleaned != stripped:
         raise ValueError(f"Unsafe characters in skill name: {name!r}")
     return cleaned
+
+
+def atomic_write_json(filepath: Union[str, Path], data: Any) -> None:
+    """Zapisuje dane JSON w sposób w pełni atomowy (ochrona przed wyścigami wątków i ucięciem pliku)."""
+    filepath_str = str(filepath)
+    dir_name = os.path.dirname(os.path.abspath(filepath_str))
+    os.makedirs(dir_name, exist_ok=True)
+    tmp_path = os.path.join(dir_name, f".{os.path.basename(filepath_str)}.tmp.{os.getpid()}_{threading.get_ident()}")
+    try:
+        with open(tmp_path, "w", encoding="utf-8") as f:
+            json.dump(data, f, indent=2, ensure_ascii=False)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp_path, filepath_str)
+    except Exception:
+        if os.path.exists(tmp_path):
+            try:
+                os.remove(tmp_path)
+            except Exception:
+                pass
+        raise
 
 
 def is_safe_subpath(target_path: Union[str, Path], allowed_roots: List[Union[str, Path]]) -> bool:

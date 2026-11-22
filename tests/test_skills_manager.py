@@ -61,7 +61,7 @@ description: |
         
         merged = three_way_merge_text(ancestor, mine, theirs)
         self.assertIn("Line 2 (Updated)", merged)
-        self.assertIn("Autorskie Modyfikacje Użytkownika", merged)
+        self.assertIn("Line 3", merged)
         self.assertIn("Moja wlasna konfiguracja API_KEY=123", merged)
 
     def test_diagnostics_endpoint(self):

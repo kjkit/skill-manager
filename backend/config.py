@@ -1,5 +1,6 @@
 from __future__ import annotations
 import os
+import re
 import shutil
 import stat
 import sys
@@ -104,3 +105,37 @@ def safe_remove(path: Union[str, Path]) -> None:
                 p.unlink()
             except Exception:
                 pass
+
+
+def sanitize_skill_name(name: str) -> str:
+    """
+    Sanityzuje nazwę skilla, odrzucając sekwencje Path Traversal ('..', '/', '\\')
+    oraz znaki spoza bezpiecznego zestawu [a-zA-Z0-9._-].
+    """
+    if not name or not isinstance(name, str):
+        raise ValueError("Invalid skill name: empty or non-string")
+    stripped = name.strip()
+    if "/" in stripped or "\\" in stripped or ".." in stripped or stripped in (".", ".."):
+        raise ValueError(f"Unsafe skill name rejected: {name!r}")
+    cleaned = re.sub(r"[^a-zA-Z0-9._-]", "", stripped)
+    if not cleaned or cleaned != stripped:
+        raise ValueError(f"Unsafe characters in skill name: {name!r}")
+    return cleaned
+
+
+def is_safe_subpath(target_path: Union[str, Path], allowed_roots: List[Union[str, Path]]) -> bool:
+    """
+    Weryfikuje, czy ścieżka docelowa po rozwiązaniu dowiązań symbolicznych (resolve)
+    znajduje się wewnątrz jednego z dozwolonych katalogów bazowych (Path Containment).
+    """
+    try:
+        resolved_target = Path(target_path).resolve()
+        for root in allowed_roots:
+            if not root:
+                continue
+            resolved_root = Path(root).resolve()
+            if resolved_target == resolved_root or resolved_target.is_relative_to(resolved_root):
+                return True
+    except Exception:
+        return False
+    return False

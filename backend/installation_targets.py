@@ -16,7 +16,7 @@ import threading
 from pathlib import Path
 from typing import Dict, Any, List, Optional, Type
 
-from backend.config import CLI_PATH, CLAUDE_PATH, safe_remove
+from backend.config import CLI_PATH, CLAUDE_PATH, safe_remove, sanitize_skill_name
 from backend.adapters import adapt_skill_via_cli, register_hooks, unregister_hooks, get_cli_engine
 from backend.skill_identity import SkillIdentity
 
@@ -49,7 +49,8 @@ class BaseInstallationTarget(abc.ABC):
 
     def get_skill_path(self, skill_name: str, project_path: Optional[str] = None) -> str:
         """Return the target destination directory for a specific skill."""
-        return os.path.join(self.get_destination_dir(project_path), skill_name)
+        safe_name = sanitize_skill_name(skill_name)
+        return os.path.join(self.get_destination_dir(project_path), safe_name)
 
     def clean_legacy_paths(self, skill_name: str, project_path: Optional[str] = None) -> None:
         """Clean up any obsolete legacy paths if necessary."""

@@ -4,8 +4,8 @@
 # ==============================================================================
 # System: AgentsSkillsManager
 # Status: PRODUCTION-READY / LIVING SPECIFICATION
-# Ostatnia Aktualizacja: 2026-10-23
-# Wersja Specyfikacji: 2.2.9
+# Ostatnia Aktualizacja: 2026-11-22
+# Wersja Specyfikacji: 2.3.0
 # Rola: Główna Specyfikacja Architektoniczna, Funkcjonalna i Operacyjna
 # ==============================================================================
 
@@ -410,6 +410,7 @@ WantedBy=multi-user.target
 | `2.2.5` | 2026-10-06 | IT Systems Analyst & Qwen2 | Wdrożenie automatycznego trybu **Secure Context (HTTPS)** z certyfikatem SSL w backendzie (`ensure_ssl_certs` przez OpenSSL lub `cryptography`) oraz skrypcie `run_server.sh`. Odblokowanie natywnego Web File System Access API w przeglądarkach Chromium w sieci LAN. Dodanie bezpośredniego przycisku "💻 Mój komputer (Lokalny PC)" w oknie modalnym wyboru folderu oraz czytelnej diagnostyki przy próbie dostępu przez niezabezpieczone HTTP. |
 | `2.2.6` | 2026-10-06 | IT Systems Analyst | Wyłączenie wyboru folderu serwera dla projektów (`REQ-CLI-FS-01`). Selektor folderu projektu został ograniczony wyłącznie do lokalnego komputera użytkownika (Direct File System Access API), pole ścieżki ustawione jako readonly z obsługą kliknięcia, a uprawnienia wykonywania `run_server.sh` utrwalone w indeksie Gita (+x mode 100755). |
 | `2.2.7` | 2026-10-06 | IT Systems Analyst & Qwen2 | Wdrożenie reguły **REQ-CAT-07**: Deduplikacja skilli wielorepozytoryjnych. Jeśli dany skill jest zainstalowany w projekcie lub globalnie, w katalogu wyświetla się wyłącznie jedna karta pochodząca z repozytorium instalacji (`origin.repo_name`). Zaimplementowano trwały znacznik `.skill-identity.json` (wspierany na serwerze i w Web FS klienta), mechanizm detekcji MD5 `SKILL.md` z automatycznym uzupełnianiem brakujących tożsamości oraz zestaw testów jednostkowych (`test_skill_dedup.js`, `test_skill_identity.py`). |
+| `2.3.0` | 2026-11-22 | IT Systems Analyst | **Security Hardening (Faza 1)** (`Path Containment`, `sanitize_skill_name`, bind `127.0.0.1`, loopback guard, XSS escaping), **Core Domain Fixes (Faza 2)** (Orphan Recovery `existing_dir_names`, pełny cykl życia Custom Skills, 3-Way Merge z ochroną YAML frontmatter, blokowe znaczniki `START`/`END` Guardrails w `CLAUDE.md`, spójne liczniki UI), **Tech Debt & QA (Faza 3)** (usunięcie martwego kodu z `skills.py`, `index.html` i zduplikowanego listenera `keydown`, poprawa sygnatury `showCustomConfirm`, klucza `batch.selected_count`, `FSStore.clearSavedDirHandle` oraz `--hidden-import` w `build_exe.py`), **REQ-CLI-FS-02** (bezpośredni zapis/usuwanie skilli do `clientGlobalDirHandle` przez Web File System Access API bez zagnieżdżania `.agents/skills/`) oraz wdrożenie skilla **Spec-Driven Development (`spec-driven-development`)** projektowo i globalnie (AGY + Claude). |
 
 ---
 *Koniec dokumentu specyfikacji LIVE_SPECS.md. Każda kolejna zmiana w kodzie musi być zarejestrowana w powyższym rejestrze.*

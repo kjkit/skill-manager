@@ -11,7 +11,7 @@ import re
 import hashlib
 from typing import Optional, Dict, Any, List
 from pathlib import Path
-from backend.config import BASE_DIR, REPO_PATH, CLI_PATH, CLAUDE_PATH, VERSIONS_CACHE_PATH, REPOS_DIR, safe_remove, get_high_level_group, get_skill_categories
+from backend.config import BASE_DIR, REPO_PATH, CLI_PATH, CLAUDE_PATH, VERSIONS_CACHE_PATH, REPOS_DIR, safe_remove, sanitize_skill_name, is_safe_subpath, get_high_level_group, get_skill_categories
 from backend.repositories import get_repositories
 from backend.adapters import adapt_skill_via_cli, register_hooks, unregister_hooks, get_cli_engine
 from backend.skill_identity import SkillIdentity, compute_file_md5
@@ -19,29 +19,88 @@ from backend.installation_targets import get_target_adapter, get_all_target_adap
 
 logger = logging.getLogger("skills_manager")
 
+def _split_yaml_frontmatter(text: str) -> tuple[str, str]:
+    """Rozdziela opcjonalny nagłówek YAML frontmatter od treści właściwej Markdown."""
+    if not text or not text.startswith("---"):
+        return "", text
+    match = re.match(r"^---\r?\n.*?\r?\n---\r?\n?", text, flags=re.DOTALL)
+    if not match:
+        return "", text
+    return match.group(0), text[match.end():]
+
+
+def _find_subsequence(seq: list[str], sub: list[str]) -> int:
+    """Znajduje indeks pierwszego wystąpienia podsekwencji linii lub zwraca -1."""
+    if not sub or len(sub) > len(seq):
+        return -1
+    for idx in range(len(seq) - len(sub) + 1):
+        if seq[idx:idx + len(sub)] == sub:
+            return idx
+    return -1
+
+
 def three_way_merge_text(base: str, mine: str, theirs: str) -> str:
     if mine == base or not base:
         return theirs
     if mine == theirs:
         return mine
 
-    base_lines = base.splitlines(keepends=True)
-    mine_lines = mine.splitlines(keepends=True)
-    theirs_lines = theirs.splitlines(keepends=True)
+    base_fm, base_body = _split_yaml_frontmatter(base)
+    mine_fm, mine_body = _split_yaml_frontmatter(mine)
+    theirs_fm, theirs_body = _split_yaml_frontmatter(theirs)
+
+    if mine_fm != base_fm and theirs_fm == base_fm:
+        merged_fm = mine_fm
+    else:
+        merged_fm = theirs_fm or mine_fm
+
+    base_lines = base_body.splitlines(keepends=True)
+    mine_lines = mine_body.splitlines(keepends=True)
+    theirs_lines = theirs_body.splitlines(keepends=True)
 
     matcher = difflib.SequenceMatcher(None, base_lines, mine_lines)
-    user_edits = []
-    for tag, i1, i2, j1, j2 in matcher.get_opcodes():
-        if tag in ('replace', 'insert'):
-            user_edits.extend(mine_lines[j1:j2])
-
     merged_lines = list(theirs_lines)
-    custom_additions = [line for line in user_edits if line not in theirs_lines]
-    if custom_additions:
-        merged_lines.append("\n\n## Autorskie Modyfikacje Użytkownika\n")
-        merged_lines.extend(custom_additions)
+    fallback_additions = []
 
-    return "".join(merged_lines)
+    for tag, i1, i2, j1, j2 in matcher.get_opcodes():
+        if tag == "equal":
+            continue
+        if tag == "delete":
+            deleted_slice = base_lines[i1:i2]
+            pos = _find_subsequence(merged_lines, deleted_slice)
+            if pos != -1:
+                del merged_lines[pos:pos + len(deleted_slice)]
+        elif tag == "replace":
+            old_slice = base_lines[i1:i2]
+            new_slice = mine_lines[j1:j2]
+            pos = _find_subsequence(merged_lines, old_slice)
+            if pos != -1:
+                merged_lines[pos:pos + len(old_slice)] = new_slice
+            else:
+                for line in new_slice:
+                    if line not in merged_lines and line not in fallback_additions:
+                        fallback_additions.append(line)
+        elif tag == "insert":
+            new_slice = mine_lines[j1:j2]
+            if i1 > 0:
+                anchor = base_lines[i1 - 1:i1]
+                pos = _find_subsequence(merged_lines, anchor)
+                if pos != -1:
+                    insert_at = pos + 1
+                    if merged_lines[insert_at:insert_at + len(new_slice)] != new_slice:
+                        merged_lines[insert_at:insert_at] = new_slice
+                    continue
+            for line in new_slice:
+                if line not in merged_lines and line not in fallback_additions:
+                    fallback_additions.append(line)
+
+    if fallback_additions:
+        if merged_lines and not merged_lines[-1].endswith("\n"):
+            merged_lines[-1] += "\n"
+        merged_lines.append("\n## Autorskie Modyfikacje Użytkownika\n")
+        merged_lines.extend(fallback_additions)
+
+    return merged_fm + "".join(merged_lines)
 
 def parse_frontmatter_name(content):
     """
@@ -571,6 +630,7 @@ def install_skill(name, path, repo_name, targets, project_path=None):
        - W tle uruchamiany jest wątek adaptacyjny, tłumaczący komendy bash na PowerShell (dla Windows)
          oraz konfigurujący hooki audytowe bez blokowania wątku głównego interfejsu UI.
     """
+    name = sanitize_skill_name(name)
     from backend.repositories import get_repo_exclusions
     exclusions = get_repo_exclusions(repo_name)
     parts = [p.lower() for p in (path or "").replace("\\", "/").split("/") if p]
@@ -593,25 +653,21 @@ def install_skill(name, path, repo_name, targets, project_path=None):
         ensure_repository_cloned(target_repo_info.get("url"), resolved_repo)
 
     clean_path_parts = [p for p in (path or "").replace("\\", "/").split("/") if p and p != "."]
+    if any(p == ".." for p in clean_path_parts):
+        raise PermissionError(f"Unsafe path traversal detected in skill path: {path!r}")
     src = os.path.join(resolved_repo, *clean_path_parts) if clean_path_parts else resolved_repo
+    if not is_safe_subpath(src, [resolved_repo]):
+        raise PermissionError(f"Access denied: source path escapes repository boundary")
     if not os.path.exists(src):
         for sub in [name, os.path.join("skills", name)]:
             cand = os.path.join(resolved_repo, sub)
-            if os.path.exists(cand):
+            if os.path.exists(cand) and is_safe_subpath(cand, [resolved_repo]):
                 src = cand
                 break
     
-    # Rozstrzyganie ścieżek docelowych na podstawie wybranego kontekstu (Projekt vs Global)
-    is_project = False
-    if project_path and os.path.exists(project_path) and os.path.isdir(project_path):
-        dest_skills = os.path.join(project_path, ".agents", "skills", name)
-        dest_claude = os.path.join(project_path, ".claude", "skills", name)
-        dest_legacy = None
-        is_project = True
-    else:
-        dest_skills = os.path.join(CLI_PATH, "skills", name)
-        dest_claude = os.path.join(CLAUDE_PATH, name)
-        dest_legacy = os.path.join(CLI_PATH, name)
+    # Rozstrzyganie kontekstu (Projekt vs Global) i sprzątanie legacy
+    is_project = bool(project_path and os.path.exists(project_path) and os.path.isdir(project_path))
+    dest_legacy = None if is_project else os.path.join(CLI_PATH, name)
     
     if not os.path.exists(src):
         raise FileNotFoundError(f"Source skill folder not found: {src}")
@@ -672,15 +728,6 @@ def install_skill(name, path, repo_name, targets, project_path=None):
         except Exception:
             version = "1.0.0"
 
-    identity_data = {
-        "name": name,
-        "repo_name": repo_name,
-        "path": path,
-        "unique_key": unique_key,
-        "version": version,
-        "installed_at": datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-    }
-
     engine = get_cli_engine()
     adapter_info = {
         "engine": engine,
@@ -691,20 +738,6 @@ def install_skill(name, path, repo_name, targets, project_path=None):
             f"Brak lokalnego agenta CLI (agy/claude) w systemie (PATH). Skill '{name}' zainstalowano w postaci oryginalnej (bez adaptacji AI)."
         )
     }
-
-    def _async_adapt(dest_path, skill_name, target_sys):
-        try:
-            if engine:
-                logger.info("[AgentsSkillsManager] [Adaptacja AI] Dostępny agent CLI: '%s'. Rozpoczynanie adaptacji skilla '%s' dla systemu '%s'...", engine, skill_name, target_sys)
-            else:
-                logger.info("[AgentsSkillsManager] [Adaptacja AI] Brak agenta CLI (agy/claude) w PATH. Adaptacja pominięta dla skilla '%s' (%s).", skill_name, target_sys)
-            hooks_config = adapt_skill_via_cli(dest_path, skill_name, target=target_sys)
-            if hooks_config:
-                register_hooks(skill_name, target_sys, hooks_config)
-        except Exception as e:
-            logger.warning("Background AI adaptation error for %s (%s): %s", skill_name, target_sys, e)
-
-    copy_ignore = shutil.ignore_patterns('.git', '.github', 'node_modules', '__pycache__', 'venv', 'snyk_scan.*', '*.log')
 
     merged_text = None
     if is_customized and user_custom_content:
@@ -729,25 +762,7 @@ def install_skill(name, path, repo_name, targets, project_path=None):
                 merged_md_content=merged_text,
                 project_path=project_path
             )
-        
-    # Save version metadata
-    version = "unknown"
-    cache_path = VERSIONS_CACHE_PATH
-    if os.path.exists(cache_path):
-        try:
-            with open(cache_path, "r", encoding="utf-8") as f:
-                cache = json.load(f)
-                version = cache.get(f"{repo_name}:{path}", "unknown")
-        except Exception:
-            pass
-            
-    if version == "unknown":
-        try:
-            mtime = os.path.getmtime(src)
-            version = datetime.date.fromtimestamp(mtime).strftime("%Y-%m-%d")
-        except Exception:
-            version = "1.0.0"
-                
+
     existing_targets = existing_entry.get("targets", [])
     combined_targets = list(set(existing_targets + target_list))
     
@@ -759,7 +774,7 @@ def install_skill(name, path, repo_name, targets, project_path=None):
         "installed_at": datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
         "targets": combined_targets,
         "is_customized": is_customized,
-        "user_custom_content": user_custom_content if is_customized else "",
+        "user_custom_content": (merged_text if merged_text is not None else user_custom_content) if is_customized else "",
         "original_base_content": repo_new_content
     }
     if is_project:
@@ -784,9 +799,21 @@ def install_skill(name, path, repo_name, targets, project_path=None):
     return adapter_info
 
 def uninstall_skill(name, targets, project_path=None, path=None, repo_name=None):
+    name = sanitize_skill_name(name)
+    target_list = [t.strip().lower() for t in targets.split(",") if t.strip()]
+
     all_skills = load_skills()
     known_names = {s["name"] for s in all_skills}
-    if name not in known_names:
+    meta_names = {
+        v.get("name") for v in get_installed_metadata(project_path=project_path).values()
+        if isinstance(v, dict) and v.get("name")
+    }
+    exists_on_target = any(
+        os.path.exists(adapter.get_skill_path(name, project_path))
+        for t_key in target_list
+        if (adapter := get_target_adapter(t_key)) is not None
+    )
+    if name not in known_names and name not in meta_names and not exists_on_target:
         logger.warning(f"Skipping uninstall for '{name}' as it is not managed by the application.")
         return
 
@@ -1005,7 +1032,29 @@ def get_installed_metadata(project_path: Optional[str] = None) -> Dict[str, Any]
 
     return meta
 
+def _get_allowed_skill_roots(project_path: Optional[str] = None, repos: Optional[List[Dict[str, Any]]] = None) -> List[str]:
+    """Zwraca listę dozwolonych katalogów bazowych dla operacji odczytu/zapisu skilli."""
+    roots = [
+        REPOS_DIR,
+        os.path.join(CLI_PATH, "skills"),
+        os.path.join(CLI_PATH, "builtin", "skills"),
+    ]
+    if CLAUDE_PATH:
+        roots.append(CLAUDE_PATH)
+    if project_path and os.path.exists(project_path) and os.path.isdir(project_path):
+        roots.append(os.path.join(project_path, ".agents", "skills"))
+        roots.append(os.path.join(project_path, ".claude", "skills"))
+    if repos is None:
+        repos = get_repositories()
+    for r in repos:
+        rp = r.get("path")
+        if rp:
+            roots.append(rp)
+    return roots
+
+
 def get_installed_skill_file_paths(name, path=None, repo_name=None, project_path=None):
+    name = sanitize_skill_name(name)
     candidate_folders = []
     
     # 1. Project paths
@@ -1046,7 +1095,12 @@ def get_installed_skill_file_paths(name, path=None, repo_name=None, project_path
             if r.get("name") == repo_name:
                 rpath = r.get("path")
                 if rpath and os.path.exists(rpath):
-                    skill_folder = os.path.join(rpath, path)
+                    clean_parts = [p for p in str(path).replace("\\", "/").split("/") if p and p != "."]
+                    if any(p == ".." for p in clean_parts):
+                        raise PermissionError(f"Unsafe path traversal detected: {path!r}")
+                    skill_folder = os.path.join(rpath, *clean_parts) if clean_parts else rpath
+                    if not is_safe_subpath(skill_folder, [rpath]):
+                        raise PermissionError("Access denied: path escapes repository boundary")
                     if os.path.exists(skill_folder):
                         for fname in ["SKILL.md", "skill.md", "SKILL.MD"]:
                             t = os.path.join(skill_folder, fname)
@@ -1118,11 +1172,15 @@ def save_installed_skill_content(
     repo_name: Optional[str] = None, 
     project_path: Optional[str] = None
 ) -> Dict[str, Any]:
+    name = sanitize_skill_name(name)
     paths = get_installed_skill_file_paths(name, path, repo_name, project_path)
     if not paths:
         raise FileNotFoundError(f"Nie znaleziono pliku SKILL.md dla skilla '{name}'.")
-        
+
+    allowed_roots = _get_allowed_skill_roots(project_path)
     for p in paths:
+        if not is_safe_subpath(p, allowed_roots):
+            raise PermissionError(f"Access denied: cannot write outside allowed skill directories ({p})")
         target = Path(p)
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text(content, encoding="utf-8")
@@ -1196,31 +1254,54 @@ category: {category.strip()}
 
     created_paths = []
     target_list = [t.strip().lower() for t in targets.split(",") if t.strip()]
+    is_project = bool(project_path and os.path.exists(project_path) and os.path.isdir(project_path))
+    identity = {
+        "name": safe_name,
+        "repo_name": "custom-created",
+        "path": safe_name,
+        "unique_key": f"custom-created:{safe_name}",
+        "version": "1.0.0",
+        "is_custom_created": True
+    }
 
-    if project_path and os.path.exists(project_path):
-        proj_skill_dir = Path(project_path) / ".agents" / "skills" / safe_name
-        proj_skill_dir.mkdir(parents=True, exist_ok=True)
-        (proj_skill_dir / "SKILL.md").write_text(skill_content, encoding="utf-8")
-        identity = {
-            "name": safe_name,
-            "repo_name": "custom-created",
-            "path": safe_name,
-            "version": "1.0.0",
-            "is_custom_created": True
-        }
-        (proj_skill_dir / ".skill-identity.json").write_text(json.dumps(identity, indent=2), encoding="utf-8")
-        created_paths.append(str(proj_skill_dir))
-    else:
-        if "gemini" in target_list:
-            gemini_dir = Path(CLI_PATH) / "skills" / safe_name
-            gemini_dir.mkdir(parents=True, exist_ok=True)
-            (gemini_dir / "SKILL.md").write_text(skill_content, encoding="utf-8")
-            created_paths.append(str(gemini_dir))
-        if "claude" in target_list:
-            claude_dir = Path(CLAUDE_PATH) / safe_name
-            claude_dir.mkdir(parents=True, exist_ok=True)
-            (claude_dir / "SKILL.md").write_text(skill_content, encoding="utf-8")
-            created_paths.append(str(claude_dir))
+    for t_key in target_list:
+        adapter = get_target_adapter(t_key)
+        if not adapter:
+            continue
+        dest_dir = Path(adapter.get_skill_path(safe_name, project_path if is_project else None))
+        dest_dir.mkdir(parents=True, exist_ok=True)
+        (dest_dir / "SKILL.md").write_text(skill_content, encoding="utf-8")
+        (dest_dir / ".skill-identity.json").write_text(json.dumps(identity, indent=2, ensure_ascii=False), encoding="utf-8")
+        created_paths.append(str(dest_dir))
+
+    # Zarejestruj własnego skilla w installed_metadata.json, aby można go było śledzić i odinstalować
+    meta_dir = os.path.join(project_path, ".agents") if is_project else CLI_PATH
+    meta_path = os.path.join(meta_dir, "installed_metadata.json")
+    meta = {}
+    if os.path.exists(meta_path):
+        try:
+            with open(meta_path, "r", encoding="utf-8") as f:
+                meta = json.load(f)
+        except Exception:
+            pass
+    meta[f"custom-created:{safe_name}"] = {
+        "name": safe_name,
+        "repo_name": "custom-created",
+        "path": safe_name,
+        "version": "1.0.0",
+        "installed_at": datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+        "targets": target_list,
+        "is_custom_created": True,
+        "is_customized": True,
+        "user_custom_content": skill_content,
+        "original_base_content": skill_content
+    }
+    try:
+        os.makedirs(os.path.dirname(meta_path), exist_ok=True)
+        with open(meta_path, "w", encoding="utf-8") as f:
+            json.dump(meta, f, indent=2, ensure_ascii=False)
+    except Exception as e:
+        logger.warning("Nie udało się zapisać metadanych dla custom skill: %s", e)
 
     invalidate_skills_cache()
     return {
@@ -1240,16 +1321,20 @@ def resolve_skill_source_dir(
     Rozwiązuje ścieżkę do katalogu lub pliku źródłowego skilla.
     Zwraca krotkę (ścieżka_do_katalogu_lub_pliku, czy_to_pojedynczy_plik).
     """
-    # 1. Sprawdź, czy 'path' to bezpośrednia bezwzględna ścieżka na dysku
+    name = sanitize_skill_name(name)
+    from backend.repositories import resolve_repo_path, ensure_repository_cloned
+    repos = get_repositories()
+    allowed_roots = _get_allowed_skill_roots(project_path, repos)
+
+    # 1. Sprawdź, czy 'path' to bezpośrednia bezwzględna ścieżka na dysku (TYLKO w dozwolonych katalogach)
     if path and os.path.isabs(path):
         norm_p = os.path.abspath(path)
+        if not is_safe_subpath(norm_p, allowed_roots):
+            raise PermissionError(f"Access denied: path outside allowed skill directories ({path!r})")
         if os.path.isdir(norm_p):
             return (norm_p, False)
         elif os.path.isfile(norm_p):
             return (norm_p, True)
-
-    from backend.repositories import resolve_repo_path, ensure_repository_cloned
-    repos = get_repositories()
 
     # 2. Jeśli podano repo_name, szukaj w tym konkretnym repozytorium
     if repo_name:
@@ -1269,7 +1354,11 @@ def resolve_skill_source_dir(
                     if not sub:
                         continue
                     clean_parts = [p for p in sub.replace("\\", "/").split("/") if p and p != "."]
+                    if any(p == ".." for p in clean_parts):
+                        raise PermissionError(f"Unsafe path traversal detected: {sub!r}")
                     candidate = os.path.join(r_dir, *clean_parts) if clean_parts else r_dir
+                    if not is_safe_subpath(candidate, [r_dir]):
+                        raise PermissionError("Access denied: path escapes repository boundary")
                     if os.path.isdir(candidate):
                         return (candidate, False)
                     if os.path.isfile(candidate):

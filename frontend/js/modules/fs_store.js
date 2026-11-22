@@ -168,7 +168,7 @@
                 }
 
                 if (!unique_key) {
-                    unique_key = repo_name ? `${name}-${repo_name}` : name;
+                    unique_key = repo_name ? `${repo_name}:${entry.name}` : name;
                 }
 
                 skills.push({

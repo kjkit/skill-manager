@@ -74,25 +74,5 @@
     "name": "agent-skills-for-context-engineering",
     "url": "https://github.com/muratcankoylan/Agent-Skills-for-Context-Engineering.git",
     "path": "cloned_repos/agent-skills-for-context-engineering"
-  },
-  {
-    "name": "antrophics_oficial",
-    "url": "https://github.com/anthropics/skills.git",
-    "path": "cloned_repos/antrophics_oficial"
-  },
-  {
-    "name": "JuliusBrussee-caveman",
-    "url": "https://github.com/JuliusBrussee/skills.git",
-    "path": "cloned_repos/JuliusBrussee-caveman"
-  },
-  {
-    "name": "taste-skill",
-    "url": "https://github.com/Leonxlnx/taste-skill.git",
-    "path": "cloned_repos/taste-skill"
-  },
-  {
-    "name": "ui-ux-pro-max-skill",
-    "url": "https://github.com/nextlevelbuilder/ui-ux-pro-max-skill",
-    "path": "cloned_repos/ui-ux-pro-max-skill"
   }
 ]

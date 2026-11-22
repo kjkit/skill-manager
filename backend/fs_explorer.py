@@ -10,6 +10,7 @@ Handles:
 from __future__ import annotations
 
 import datetime
+import html as html_lib
 import json
 import logging
 import os
@@ -17,6 +18,7 @@ import string
 import sys
 from pathlib import Path
 from typing import Dict, Any, List, Optional
+from urllib.parse import quote
 
 from fastapi import HTTPException
 from fastapi.responses import HTMLResponse
@@ -260,11 +262,14 @@ def render_explore_path(path: str = "") -> HTMLResponse:
                     if item["is_dir"]
                     else '<svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#60a5fa" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="margin-right: 10px; display: inline-block; vertical-align: middle;"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline></svg>'
                 )
+                safe_url = html_lib.escape(item["url"], quote=True)
+                safe_name = html_lib.escape(item["name"], quote=True)
+                safe_mod_time = html_lib.escape(str(item["mod_time"]), quote=True)
                 rows_list.append(f"""
-                <tr onclick="window.location.href='{item["url"]}'" style="cursor: pointer;">
-                    <td>{icon}<span style="vertical-align: middle;">{item["name"]}</span></td>
+                <tr data-url="{safe_url}" onclick="window.location.href=this.dataset.url" style="cursor: pointer;">
+                    <td>{icon}<span style="vertical-align: middle;">{safe_name}</span></td>
                     <td style="color: var(--text-secondary);">{size_str}</td>
-                    <td style="color: var(--text-muted);">{item["mod_time"]}</td>
+                    <td style="color: var(--text-muted);">{safe_mod_time}</td>
                 </tr>
                 """)
             items_rows = "".join(rows_list)
@@ -273,16 +278,17 @@ def render_explore_path(path: str = "") -> HTMLResponse:
         breadcrumbs_html = '<a href="/explore/">Root</a>'
         accumulated = ""
         for part in parts:
-            accumulated += f"/{part}"
-            breadcrumbs_html += f' <span style="color: var(--text-muted);">/</span> <a href="/explore{accumulated}">{part}</a>'
+            accumulated += f"/{quote(part)}"
+            safe_part = html_lib.escape(part, quote=True)
+            breadcrumbs_html += f' <span style="color: var(--text-muted);">/</span> <a href="/explore{accumulated}">{safe_part}</a>'
 
         with open(os.path.join(FRONTEND_DIR, "explore_dir.html"), "r", encoding="utf-8") as f:
             template = f.read()
 
         html = template
-        html = html.replace("{path_title}", path or "Główny katalog")
+        html = html.replace("{path_title}", html_lib.escape(path or "Główny katalog", quote=True))
         html = html.replace("{breadcrumbs_html}", breadcrumbs_html)
-        html = html.replace("{folder_name}", os.path.basename(path) if path else "Główny katalog")
+        html = html.replace("{folder_name}", html_lib.escape(os.path.basename(path) if path else "Główny katalog", quote=True))
         html = html.replace("{items_rows}", items_rows)
         html = html.replace("{js_current_path}", json.dumps(path))
         return HTMLResponse(html)
@@ -292,17 +298,18 @@ def render_explore_path(path: str = "") -> HTMLResponse:
                 content = f.read()
             size_str = format_size(os.path.getsize(full_path))
             mod_time = datetime.datetime.fromtimestamp(os.path.getmtime(full_path)).strftime('%Y-%m-%d %H:%M:%S')
-            escaped_content = content.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+            escaped_content = html_lib.escape(content, quote=False)
 
             # Build breadcrumbs
             breadcrumbs_html = '<a href="/explore/">Root</a>'
             accumulated = ""
             for part in parts:
-                accumulated += f"/{part}"
+                accumulated += f"/{quote(part)}"
+                safe_part = html_lib.escape(part, quote=True)
                 if part == parts[-1]:
-                    breadcrumbs_html += f' <span style="color: var(--text-muted);">/</span> <span style="color: var(--text-primary); font-weight: 500;">{part}</span>'
+                    breadcrumbs_html += f' <span style="color: var(--text-muted);">/</span> <span style="color: var(--text-primary); font-weight: 500;">{safe_part}</span>'
                 else:
-                    breadcrumbs_html += f' <span style="color: var(--text-muted);">/</span> <a href="/explore{accumulated}">{part}</a>'
+                    breadcrumbs_html += f' <span style="color: var(--text-muted);">/</span> <a href="/explore{accumulated}">{safe_part}</a>'
 
             parent_path = "/".join(parts[:-1])
 
@@ -310,11 +317,11 @@ def render_explore_path(path: str = "") -> HTMLResponse:
                 template = f.read()
 
             html = template
-            html = html.replace("{file_name}", parts[-1])
-            html = html.replace("{parent_path}", parent_path)
+            html = html.replace("{file_name}", html_lib.escape(parts[-1], quote=True))
+            html = html.replace("{parent_path}", html_lib.escape(parent_path, quote=True))
             html = html.replace("{breadcrumbs_html}", breadcrumbs_html)
-            html = html.replace("{size_str}", size_str)
-            html = html.replace("{mod_time}", mod_time)
+            html = html.replace("{size_str}", html_lib.escape(size_str, quote=True))
+            html = html.replace("{mod_time}", html_lib.escape(mod_time, quote=True))
             html = html.replace("{content_escaped}", escaped_content)
             html = html.replace("{js_parent_path}", json.dumps(parent_path))
             html = html.replace("{js_file_name}", json.dumps(parts[-1]))

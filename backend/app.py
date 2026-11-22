@@ -6,7 +6,7 @@ import subprocess
 import logging
 import threading
 import uvicorn
-from fastapi import FastAPI, Query, HTTPException
+from fastapi import FastAPI, Query, HTTPException, Request
 from fastapi.responses import FileResponse, HTMLResponse, Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
@@ -16,7 +16,7 @@ logger = logging.getLogger(__name__)
 from pydantic import BaseModel
 from typing import Optional, List, Dict, Any, Union, Tuple
 
-from backend.config import BASE_DIR, REPO_PATH, CLI_PATH, CLAUDE_PATH, FRONTEND_DIR, CREATE_NO_WINDOW
+from backend.config import BASE_DIR, REPO_PATH, CLI_PATH, CLAUDE_PATH, FRONTEND_DIR, CREATE_NO_WINDOW, sanitize_skill_name
 from backend.repositories import (
     get_repositories, add_repository, remove_repository, update_repository,
     fetch_all_repositories_stars, auto_sync_repositories_in_background,
@@ -62,11 +62,23 @@ def favicon():
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origins=[
+        "http://localhost:8000",
+        "https://localhost:8000",
+        "http://127.0.0.1:8000",
+        "https://127.0.0.1:8000",
+    ],
+    allow_origin_regex=r"^https?://(localhost|127\.0\.0\.1)(:\d+)?$",
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+def _require_loopback(request: Request) -> None:
+    """Blokuje operacje lokalne systemu plików i GUI dla żądań z zewnątrz hosta."""
+    client_host = request.client.host if request.client else None
+    if client_host not in ("127.0.0.1", "::1", "localhost", "testclient"):
+        raise HTTPException(status_code=403, detail="Operacja dozwolona wyłącznie lokalnie (loopback).")
 
 class NoCacheMiddleware:
     """Czysty middleware ASGI eliminujacy blad BaseHTTPMiddleware + TaskGroup (ExceptionGroup) w Starlette."""
@@ -173,6 +185,10 @@ def api_post_install_skill(
             "message": f"Skill '{name}' installed successfully.",
             "adapter": adapter_info
         }
+    except PermissionError as e:
+        raise HTTPException(status_code=403, detail=str(e))
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
     except FileNotFoundError as e:
         raise HTTPException(status_code=404, detail=str(e))
     except Exception as e:
@@ -275,14 +291,16 @@ def select_folder_native():
 from backend.fs_explorer import browse_directory
 
 @app.get("/api/fs/browse")
-def api_fs_browse(path: Optional[str] = None):
+def api_fs_browse(request: Request, path: Optional[str] = None):
+    _require_loopback(request)
     try:
         return browse_directory(path)
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 
 @app.post("/api/select_project_folder")
-def api_select_project_folder():
+def api_select_project_folder(request: Request):
+    _require_loopback(request)
     try:
         selected_path = select_folder_native()
         if selected_path:
@@ -443,6 +461,10 @@ def api_get_skill_content(
     try:
         data = read_installed_skill_content(name, path, repo_name, project_path)
         return data
+    except PermissionError as e:
+        raise HTTPException(status_code=403, detail=str(e))
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
     except FileNotFoundError as e:
         raise HTTPException(status_code=404, detail=str(e))
     except Exception as e:
@@ -453,6 +475,10 @@ def api_save_skill_content(req: SkillSaveRequest):
     try:
         res = save_installed_skill_content(req.name, req.content, req.path, req.repo_name, req.project_path)
         return res
+    except PermissionError as e:
+        raise HTTPException(status_code=403, detail=str(e))
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
     except FileNotFoundError as e:
         raise HTTPException(status_code=404, detail=str(e))
     except Exception as e:
@@ -469,6 +495,10 @@ def api_get_skill_bundle(
     try:
         data = get_skill_bundle_data(name, path, repo_name, project_path)
         return data
+    except PermissionError as e:
+        raise HTTPException(status_code=403, detail=str(e))
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
     except FileNotFoundError as e:
         raise HTTPException(status_code=404, detail=str(e))
     except Exception as e:
@@ -489,6 +519,10 @@ def api_download_skill_zip(
             media_type="application/zip",
             headers={"Content-Disposition": f'attachment; filename="{name}.zip"'}
         )
+    except PermissionError as e:
+        raise HTTPException(status_code=403, detail=str(e))
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
     except FileNotFoundError as e:
         raise HTTPException(status_code=404, detail=str(e))
     except Exception as e:
@@ -500,7 +534,8 @@ def get_status():
     return {"status": "ok"}
 
 @app.get("/api/open-folder")
-def api_open_folder(path: str = Query(...)):
+def api_open_folder(request: Request, path: str = Query(...)):
+    _require_loopback(request)
     repos = get_repositories()
     repo_path = REPO_PATH
     relative_path = path
@@ -724,7 +759,7 @@ def ensure_ssl_certs(cert_path: Optional[str] = None, key_path: Optional[str] = 
 #    z lokalnym certyfikatem SSL, chyba że ustawiono SSL=0.
 # ==============================================================================
 if __name__ == "__main__":
-    host = os.environ.get("HOST", "0.0.0.0")
+    host = os.environ.get("HOST", "127.0.0.1")
     port = int(os.environ.get("PORT", "8000"))
     use_ssl = os.environ.get("SSL", "1").lower() not in ("0", "false", "no")
     

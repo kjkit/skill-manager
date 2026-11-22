@@ -236,6 +236,116 @@ async function uninstallSkillFromClientProject(dirHandle, name, targetSystem) {
     installedClientProjectSkills.delete(name);
 }
 
+async function installSkillToClientGlobal(dirHandle, name, path, repo_name, targetSystem) {
+    if (!dirHandle) throw new Error("Brak wybranego globalnego folderu skilli na komputerze klienta.");
+
+    if (dirHandle.queryPermission) {
+        try {
+            const perm = await dirHandle.queryPermission({ mode: 'readwrite' });
+            if (perm !== 'granted') {
+                const requested = await dirHandle.requestPermission({ mode: 'readwrite' });
+                if (requested !== 'granted') {
+                    throw new Error("Wymagane uprawnienie do zapisu w globalnym folderze skilli zostało odrzucone.");
+                }
+            }
+        } catch (permErr) {
+            if (permErr.name === 'AbortError') throw permErr;
+            console.warn("Weryfikacja uprawnień globalnego folderu:", permErr);
+        }
+    }
+
+    const url = `/api/skills/bundle?name=${encodeURIComponent(name)}&path=${encodeURIComponent(path || '')}&repo_name=${encodeURIComponent(repo_name || '')}`;
+    const res = await fetch(url);
+    if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        throw new Error(err.detail || `HTTP ${res.status}`);
+    }
+    const bundle = await res.json();
+
+    const idData = {
+        name: name,
+        repo_name: repo_name,
+        path: path,
+        unique_key: `${repo_name}:${path}`,
+        installed_at: new Date().toISOString()
+    };
+
+    // Zapis bezpośrednio w <wybrany_folder_globalny>/<name>/ (bez zagnieżdżania .agents/skills/)
+    const skillDir = await dirHandle.getDirectoryHandle(name, { create: true });
+
+    for (const file of bundle.files) {
+        const parts = file.path.split('/');
+        let current = skillDir;
+        for (let i = 0; i < parts.length - 1; i++) {
+            current = await current.getDirectoryHandle(parts[i], { create: true });
+        }
+        const fileHandle = await current.getFileHandle(parts[parts.length - 1], { create: true });
+        const writable = await fileHandle.createWritable();
+        if (file.is_binary) {
+            const binStr = atob(file.content);
+            const bytes = new Uint8Array(binStr.length);
+            for (let i = 0; i < binStr.length; i++) {
+                bytes[i] = binStr.charCodeAt(i);
+            }
+            await writable.write(bytes);
+        } else {
+            await writable.write(file.content);
+        }
+        await writable.close();
+    }
+
+    try {
+        const idHandle = await skillDir.getFileHandle('.skill-identity.json', { create: true });
+        const idWritable = await idHandle.createWritable();
+        await idWritable.write(JSON.stringify(idData, null, 2));
+        await idWritable.close();
+    } catch (e) {
+        console.warn("Nie udało się zapisać .skill-identity.json w globalnym folderze klienta:", e);
+    }
+
+    clientGlobalSkillOrigins[name] = idData;
+    installedClientGlobalSkills.add(name);
+    if (targetSystem === 'claude') {
+        installedClaude.add(name);
+        installedClaudeKeys.add(idData.unique_key);
+    } else {
+        installedGemini.add(name);
+        installedGeminiKeys.add(idData.unique_key);
+    }
+}
+
+async function uninstallSkillFromClientGlobal(dirHandle, name, targetSystem) {
+    if (!dirHandle) throw new Error("Brak wybranego globalnego folderu skilli na komputerze klienta.");
+    if (dirHandle.queryPermission) {
+        try {
+            const perm = await dirHandle.queryPermission({ mode: 'readwrite' });
+            if (perm !== 'granted') {
+                const requested = await dirHandle.requestPermission({ mode: 'readwrite' });
+                if (requested !== 'granted') {
+                    throw new Error("Wymagane uprawnienie do zapisu w globalnym folderze skilli zostało odrzucone.");
+                }
+            }
+        } catch (permErr) {
+            if (permErr.name === 'AbortError') throw permErr;
+        }
+    }
+    try {
+        await dirHandle.removeEntry(name, { recursive: true });
+    } catch (e) {
+        if (e.name !== 'NotFoundError') throw e;
+    }
+    const prevOrigin = clientGlobalSkillOrigins[name];
+    delete clientGlobalSkillOrigins[name];
+    installedClientGlobalSkills.delete(name);
+    if (targetSystem === 'claude') {
+        installedClaude.delete(name);
+        if (prevOrigin && prevOrigin.unique_key) installedClaudeKeys.delete(prevOrigin.unique_key);
+    } else {
+        installedGemini.delete(name);
+        if (prevOrigin && prevOrigin.unique_key) installedGeminiKeys.delete(prevOrigin.unique_key);
+    }
+}
+
 async function pickClientProjectFolder() {
     if (!('showDirectoryPicker' in window)) {
         const isEn = typeof getCurrentLanguage === 'function' && getCurrentLanguage() === 'en';
@@ -354,8 +464,8 @@ async function useDefaultGlobalPath() {
             defaultGlobalPathInfo = data;
             isClientSideProject = false;
             projectPath = null;
-            if (typeof FSStore !== 'undefined' && FSStore.clearProjectHandle) {
-                await FSStore.clearProjectHandle();
+            if (typeof FSStore !== 'undefined' && FSStore.clearSavedDirHandle) {
+                await FSStore.clearSavedDirHandle();
             }
             clientProjectDirHandle = null;
             localStorage.setItem('catalog_has_global_folder_' + activeSystem, 'true');
@@ -377,7 +487,6 @@ async function useDefaultGlobalPath() {
             const createConfirm = await showCustomConfirm(
                 t('modal.global_onboard.default_not_found_title') || (isEn ? 'Folder does not exist' : 'Folder nie istnieje'),
                 t('modal.global_onboard.default_not_found_desc', { path: data.path, sys: sysLabel }) || (isEn ? `The default folder for agent ${sysLabel} does not exist on disk (${data.path}). Do you want to create it now?` : `Domyślny folder dla agenta ${sysLabel} nie istnieje na dysku (${data.path}). Czy chcesz go utworzyć?`),
-                'info',
                 t('modal.global_onboard.create_default_btn') || (isEn ? 'Create folder' : 'Utwórz folder'),
                 t('modal.cancel_btn') || (isEn ? 'Cancel' : 'Anuluj')
             );
@@ -429,7 +538,6 @@ async function handleGlobalBadgeClick() {
         const changeFolder = await showCustomConfirm(
             t('dialog.confirm_title') || 'Potwierdzenie',
             confirmMsg,
-            'info',
             isEn ? 'Change folder' : 'Zmień folder',
             isEn ? 'Disconnect' : 'Rozłącz'
         );
@@ -843,8 +951,8 @@ function showCustomPrompt(title, message, defaultValue = '') {
         if (cancelBtn) cancelBtn.textContent = typeof t === 'function' ? t('dialog.cancel') : 'Anuluj';
         
         msgEl.innerHTML = `
-            <div style="margin-bottom: 12px;">${message}</div>
-            <input type="text" id="custom-prompt-input" value="${defaultValue.replace(/"/g, '&quot;')}" style="width: 100%; padding: 10px; border-radius: 8px; border: 1px solid var(--border-color); background: rgba(0,0,0,0.2); color: #fff; font-size: 0.9rem; outline: none; box-sizing: border-box;">
+            <div style="margin-bottom: 12px;">${escapeHtml(message)}</div>
+            <input type="text" id="custom-prompt-input" value="${escapeHtml(defaultValue)}" style="width: 100%; padding: 10px; border-radius: 8px; border: 1px solid var(--border-color); background: rgba(0,0,0,0.2); color: #fff; font-size: 0.9rem; outline: none; box-sizing: border-box;">
         `;
         
         cancelBtn.style.display = 'block';
@@ -1452,9 +1560,19 @@ function animateCounter(element, target, duration = 600) {
 let hasStatsAnimated = false;
 
 // Render counters at top
+function getDeduplicatedCatalog(repoFilter = 'all') {
+    const installedOrigins = getInstalledSkillOrigins();
+    const repoStarsMap = {};
+    (allRepositories || []).forEach(r => {
+        if (r && r.name) repoStarsMap[r.name] = r.stars || 0;
+    });
+    return resolveDeduplicatedSkills(skills, installedOrigins, repoFilter, repoStarsMap);
+}
+
 function renderStats() {
+    const catalogSkills = getDeduplicatedCatalog('all');
     const allGroups = {};
-    skills.forEach(s => {
+    catalogSkills.forEach(s => {
         (s.groups || []).forEach(g => {
             allGroups[g] = (allGroups[g] || 0) + 1;
         });
@@ -1462,7 +1580,7 @@ function renderStats() {
 
     statsContainer.innerHTML = `
         <div class="stat-card">
-            <div class="stat-val" data-target="${skills.length}">${hasStatsAnimated ? skills.length : 0}</div>
+            <div class="stat-val" data-target="${catalogSkills.length}">${hasStatsAnimated ? catalogSkills.length : 0}</div>
             <div class="stat-lbl">${t('stats.all')}</div>
         </div>
     `;
@@ -1489,8 +1607,9 @@ function renderStats() {
 
 // Render filter tabs dynamically
 function renderFilters() {
+    const catalogSkills = getDeduplicatedCatalog('all');
     const counts = {};
-    skills.forEach(s => {
+    catalogSkills.forEach(s => {
         (s.groups || []).forEach(g => {
             counts[g] = (counts[g] || 0) + 1;
         });
@@ -1555,7 +1674,8 @@ function renderRepoFilters() {
     
     // Add "Wszystkie" / "All" button
     const activeAll = currentRepoFilter === 'all' ? 'active' : '';
-    container.innerHTML += `<button class="status-btn ${activeAll}" data-repo="all">${t('status.all')} (${skills.length})</button>`;
+    const dedupAllCount = getDeduplicatedCatalog('all').length;
+    container.innerHTML += `<button class="status-btn ${activeAll}" data-repo="all">${t('status.all')} (${dedupAllCount})</button>`;
     
     repoItems.forEach(repo => {
         const active = currentRepoFilter === repo.name ? 'active' : '';
@@ -1923,7 +2043,7 @@ function updateStatusFilterCounts() {
     let vulnerableCount = 0;
     let cleanCount = 0;
 
-    const filteredRepoSkills = skills.filter(s => currentRepoFilter === 'all' || s.repo_name === currentRepoFilter);
+    const filteredRepoSkills = getDeduplicatedCatalog(currentRepoFilter);
 
     filteredRepoSkills.forEach(s => {
         const {
@@ -2109,6 +2229,22 @@ function getInstalledSkillOrigins() {
     if (isClientSideProject && clientProjectDirHandle) {
         for (const name of installedClientProjectSkills) {
             const origin = clientProjectSkillOrigins[name];
+            if (origin && origin.repo_name) {
+                if (!origins[name]) {
+                    origins[name] = { repos: new Set(), uniqueKeys: new Set() };
+                }
+                origins[name].repos.add(origin.repo_name);
+                if (origin.unique_key) {
+                    origins[name].uniqueKeys.add(origin.unique_key);
+                }
+            }
+        }
+    }
+
+    // 3. Z lokalnego folderu globalnego na PC klienta (gdy aktywny Web FS globalny)
+    if (clientGlobalDirHandle) {
+        for (const name of installedClientGlobalSkills) {
+            const origin = clientGlobalSkillOrigins[name];
             if (origin && origin.repo_name) {
                 if (!origins[name]) {
                     origins[name] = { repos: new Set(), uniqueKeys: new Set() };
@@ -2387,6 +2523,23 @@ async function handleSkillAction(name, path, repo_name, btn, action, targetLocat
         }
         
         btn.textContent = t('card.uninstalling');
+        if (!targetProjPath && clientGlobalDirHandle) {
+            try {
+                await uninstallSkillFromClientGlobal(clientGlobalDirHandle, name, activeSystem);
+                btn.className = 'action-btn success';
+                btn.textContent = t('card.removed');
+                await showCustomAlert(t('dialog.success_title'), t('toast.skill_uninstalled', { name }), 'success');
+                init();
+            } catch (err) {
+                btn.className = 'action-btn error';
+                btn.textContent = t('card.error');
+                await showCustomAlert(t('dialog.error_title'), err.message, 'error');
+                setTimeout(() => {
+                    renderSkills();
+                }, 3000);
+            }
+            return;
+        }
         if (isClientSideProject && clientProjectDirHandle && (targetProjPath === projectPath || (isProj && !isGlobal))) {
             try {
                 await uninstallSkillFromClientProject(clientProjectDirHandle, name, activeSystem);
@@ -2467,6 +2620,24 @@ async function handleSkillAction(name, path, repo_name, btn, action, targetLocat
         }
 
         btn.textContent = btn.classList.contains('update-btn') ? t('card.updating') : t('card.installing');
+        if (!targetProjPath && clientGlobalDirHandle) {
+            try {
+                await installSkillToClientGlobal(clientGlobalDirHandle, name, path, repo_name, activeSystem);
+                btn.className = 'action-btn success';
+                btn.textContent = btn.classList.contains('update-btn') ? t('card.updated') : t('card.installed');
+                init();
+                const locStr = `Globalny PC (${clientGlobalDirHandle.name})`;
+                await showCustomAlert(t('dialog.success_title'), t('toast.skill_installed', { name, location: locStr }), 'success');
+            } catch (err) {
+                btn.className = 'action-btn error';
+                btn.textContent = t('card.error');
+                await showCustomAlert(t('dialog.error_title'), err.message, 'error');
+                setTimeout(() => {
+                    renderSkills();
+                }, 3000);
+            }
+            return;
+        }
         if (isClientSideProject && clientProjectDirHandle && targetProjPath === projectPath) {
             try {
                 await installSkillToClientProject(clientProjectDirHandle, name, path, repo_name, activeSystem);
@@ -2575,55 +2746,6 @@ clearBtn.addEventListener('click', () => {
     searchInput.focus();
 });
 
-// --- GLOBAL KEYBOARD SHORTCUTS (/, Ctrl+K, Ctrl+F, Escape) ---
-window.addEventListener('keydown', (e) => {
-    // 1. Close open modals on Escape key
-    if (e.key === 'Escape') {
-        const folderPickerModal = document.getElementById('folder-picker-modal');
-        if (folderPickerModal && folderPickerModal.classList.contains('active')) {
-            closeFolderPickerModal();
-            return;
-        }
-        const skillEditorModal = document.getElementById('skill-editor-modal');
-        if (skillEditorModal && skillEditorModal.classList.contains('active')) {
-            closeSkillEditorModal();
-            return;
-        }
-        const vulnModal = document.getElementById('vuln-modal');
-        if (vulnModal && vulnModal.classList.contains('active')) {
-            closeVulnModal();
-            return;
-        }
-        const repoModal = document.getElementById('repo-modal');
-        if (repoModal && repoModal.classList.contains('active')) {
-            toggleRepoModal();
-            return;
-        }
-        const alertModal = document.getElementById('custom-alert-modal');
-        if (alertModal && alertModal.classList.contains('active')) {
-            const okBtn = document.getElementById('custom-alert-ok-btn');
-            if (okBtn) okBtn.click();
-            return;
-        }
-        const confirmModal = document.getElementById('custom-confirm-modal');
-        if (confirmModal && confirmModal.classList.contains('active')) {
-            const cancelBtn = document.getElementById('custom-confirm-cancel-btn');
-            if (cancelBtn) cancelBtn.click();
-            return;
-        }
-    }
-
-    // 2. Global search shortcut: '/' or 'Ctrl+K' or 'Ctrl+F'
-    const isEditing = ['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName);
-    if ((e.key === '/' && !isEditing) || ((e.ctrlKey || e.metaKey) && (e.key.toLowerCase() === 'k' || e.key.toLowerCase() === 'f'))) {
-        e.preventDefault();
-        if (searchInput) {
-            searchInput.focus();
-            searchInput.select();
-        }
-    }
-});
-
 const statusBtns = document.querySelectorAll('#status-tabs-container .status-btn');
 statusBtns.forEach(btn => {
     btn.addEventListener('click', () => {
@@ -2721,12 +2843,17 @@ function renderRepositoriesList(repos) {
     list.innerHTML = '';
     repos.forEach(r => {
         const isDownloaded = r.is_downloaded !== false;
-        const removeBtn = `<button onclick="removeRepository('${r.name}')" style="background: rgba(239, 68, 68, 0.15); border: 1px solid rgba(239, 68, 68, 0.3); color: #ef4444; padding: 4px 10px; border-radius: 8px; font-size: 0.75rem; cursor: pointer;">${t('modal.repo.btn_remove')}</button>`;
+        const safeName = escapeHtml(r.name || '');
+        const safePath = escapeHtml(r.path || '');
+        const rawUrl = String(r.url || '');
+        const safeHref = /^https?:\/\//i.test(rawUrl) ? escapeHtml(rawUrl) : '#';
+        const safeUrlText = escapeHtml(rawUrl);
+        const removeBtn = `<button data-repo="${safeName}" onclick="removeRepository(this.dataset.repo)" style="background: rgba(239, 68, 68, 0.15); border: 1px solid rgba(239, 68, 68, 0.3); color: #ef4444; padding: 4px 10px; border-radius: 8px; font-size: 0.75rem; cursor: pointer;">${t('modal.repo.btn_remove')}</button>`;
         const updateBtnStyle = isDownloaded
             ? "background: rgba(16, 185, 129, 0.15); border: 1px solid rgba(16, 185, 129, 0.3); color: #10b981;"
             : "background: rgba(59, 130, 246, 0.15); border: 1px solid rgba(59, 130, 246, 0.3); color: #60a5fa;";
         const updateBtnText = isDownloaded ? t('modal.repo.btn_update') : (t('modal.repo.btn_download') || 'Pobierz');
-        const updateBtn = `<button onclick="updateRepository('${r.name}', this)" style="${updateBtnStyle} padding: 4px 10px; border-radius: 8px; font-size: 0.75rem; cursor: pointer; margin-right: 6px; font-weight: 500;">${updateBtnText}</button>`;
+        const updateBtn = `<button data-repo="${safeName}" onclick="updateRepository(this.dataset.repo, this)" style="${updateBtnStyle} padding: 4px 10px; border-radius: 8px; font-size: 0.75rem; cursor: pointer; margin-right: 6px; font-weight: 500;">${updateBtnText}</button>`;
         
         let snykStatusHtml = '';
         if (!isDownloaded) {
@@ -2762,18 +2889,18 @@ function renderRepositoriesList(repos) {
         }
 
         list.innerHTML += `
-            <div class="repo-item" style="display: flex; justify-content: space-between; align-items: center; padding: 6px 12px; margin-bottom: 4px; border: 1px solid var(--border-color); border-radius: 8px;" title="${t('modal.repo.local_path', { path: r.path })}">
+            <div class="repo-item" style="display: flex; justify-content: space-between; align-items: center; padding: 6px 12px; margin-bottom: 4px; border: 1px solid var(--border-color); border-radius: 8px;" title="${t('modal.repo.local_path', { path: safePath })}">
                 <div class="repo-info" style="display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; margin-right: 12px;">
                     <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
-                        <h4 style="margin: 0; font-size: 0.85rem; color: #fff; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">${r.name}</h4>
-                        <span onclick="renameRepositoryPrompt('${r.name.replace(/'/g, "\\'")}')" style="cursor: pointer; font-size: 0.75rem; color: var(--text-muted); opacity: 0.6; transition: opacity 0.2s;" onmouseover="this.style.opacity=1" onmouseout="this.style.opacity=0.6" title="${t('modal.repo.rename_title')}">✏️</span>
+                        <h4 style="margin: 0; font-size: 0.85rem; color: #fff; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">${safeName}</h4>
+                        <span data-repo="${safeName}" onclick="renameRepositoryPrompt(this.dataset.repo)" style="cursor: pointer; font-size: 0.75rem; color: var(--text-muted); opacity: 0.6; transition: opacity 0.2s;" onmouseover="this.style.opacity=1" onmouseout="this.style.opacity=0.6" title="${t('modal.repo.rename_title')}">✏️</span>
                         ${r.stars ? `<span class="repo-stars-badge" title="${t('card.stars_tooltip', { count: r.stars.toLocaleString() })}">⭐ ${formatStars(r.stars)}</span>` : ''}
                         ${lastCommitHtml}
                     </div>
                     <div style="display: flex; gap: 10px; align-items: center; flex-wrap: wrap;">
-                        <a href="${r.url}" target="_blank" rel="noopener noreferrer" class="repo-url-link" style="font-family: var(--font-mono); font-size: 0.7rem; color: #60a5fa; text-decoration: none; display: inline-flex; align-items: center; gap: 4px; max-width: 345px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; transition: color 0.2s;" onmouseover="this.style.color='#93c5fd'; this.style.textDecoration='underline';" onmouseout="this.style.color='#60a5fa'; this.style.textDecoration='none';" title="${t('modal.repo.open_gh', { url: r.url })}">
+                        <a href="${safeHref}" target="_blank" rel="noopener noreferrer" class="repo-url-link" style="font-family: var(--font-mono); font-size: 0.7rem; color: #60a5fa; text-decoration: none; display: inline-flex; align-items: center; gap: 4px; max-width: 345px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; transition: color 0.2s;" onmouseover="this.style.color='#93c5fd'; this.style.textDecoration='underline';" onmouseout="this.style.color='#60a5fa'; this.style.textDecoration='none';" title="${t('modal.repo.open_gh', { url: safeUrlText })}">
                             <svg xmlns="http://www.w3.org/2000/svg" width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"></path><polyline points="15 3 21 3 21 9"></polyline><line x1="10" y1="14" x2="21" y2="3"></line></svg>
-                            ${r.url}
+                            ${safeUrlText}
                         </a>
                         ${snykStatusHtml}
                     </div>
@@ -2990,7 +3117,7 @@ function updateBatchSelectionCount() {
     const uninstallBtn = document.getElementById('batch-uninstall-btn');
     
     if (countSpan) {
-        countSpan.textContent = t('batch.selected', { count: checked.length });
+        countSpan.textContent = t('batch.selected_count', { count: checked.length });
     }
     
     if (uninstallBtn) {

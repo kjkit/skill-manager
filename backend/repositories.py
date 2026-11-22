@@ -898,21 +898,35 @@ def get_repositories() -> List[Dict[str, Any]]:
 
         # 4. Automatyczne wykrywanie i odzyskiwanie osieroconych katalogów w REPOS_DIR
         if os.path.exists(REPOS_DIR) and os.path.isdir(REPOS_DIR):
+            existing_dir_names = {
+                os.path.basename(os.path.normpath(r.get("path", "")))
+                for r in repos if r.get("path")
+            }
+            existing_norm_urls = {
+                r.get("url", "").strip().rstrip("/").removesuffix(".git").lower()
+                for r in repos if r.get("url")
+            }
             try:
                 for entry in os.scandir(REPOS_DIR):
-                    if entry.is_dir() and entry.name not in existing_names:
+                    if entry.is_dir() and entry.name not in existing_names and entry.name not in existing_dir_names:
                         try:
                             sub_items = os.listdir(entry.path)
                         except Exception:
                             sub_items = []
                         if sub_items:
                             recovered_url = _detect_repo_url(entry.path)
+                            norm_rec_url = recovered_url.strip().rstrip("/").removesuffix(".git").lower() if recovered_url else ""
+                            if norm_rec_url and norm_rec_url in existing_norm_urls:
+                                continue
                             repos.append({
                                 "name": entry.name,
                                 "url": recovered_url,
                                 "path": f"cloned_repos/{entry.name}"
                             })
                             existing_names.add(entry.name)
+                            existing_dir_names.add(entry.name)
+                            if norm_rec_url:
+                                existing_norm_urls.add(norm_rec_url)
                             need_save = True
                             logger.info(f"Odzyskano osierocone repozytorium z dysku: {entry.name} ({recovered_url})")
             except Exception as e:

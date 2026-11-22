@@ -240,18 +240,27 @@ async function installSkillToClientGlobal(dirHandle, name, path, repo_name, targ
     if (!dirHandle) throw new Error("Brak wybranego globalnego folderu skilli na komputerze klienta.");
 
     if (dirHandle.queryPermission) {
-        try {
-            const perm = await dirHandle.queryPermission({ mode: 'readwrite' });
-            if (perm !== 'granted') {
-                const requested = await dirHandle.requestPermission({ mode: 'readwrite' });
-                if (requested !== 'granted') {
-                    throw new Error("Wymagane uprawnienie do zapisu w globalnym folderze skilli zostało odrzucone.");
-                }
+        const perm = await dirHandle.queryPermission({ mode: 'readwrite' });
+        if (perm !== 'granted') {
+            let requested = 'denied';
+            try {
+                requested = await dirHandle.requestPermission({ mode: 'readwrite' });
+            } catch (permErr) {
+                console.error("[WebFS Global] requestPermission failed:", permErr);
+                throw new Error("Brak aktywnych uprawnień zapisu do globalnego folderu skilli. Kliknij zielony/cyjanowy badge folderu u góry, aby ponownie przyznać dostęp, i spróbuj jeszcze raz.");
             }
-        } catch (permErr) {
-            if (permErr.name === 'AbortError') throw permErr;
-            console.warn("Weryfikacja uprawnień globalnego folderu:", permErr);
+            if (requested !== 'granted') {
+                throw new Error("Wymagane uprawnienie do zapisu w globalnym folderze skilli zostało odrzucone.");
+            }
         }
+    }
+
+    const safeSkillFolderName = String(name || '')
+        .trim()
+        .replace(/[<>:"/\\|?*\x00-\x1f]/g, '-')
+        .replace(/^\.+|\.+$/g, '');
+    if (!safeSkillFolderName) {
+        throw new Error(`Nieprawidłowa nazwa katalogu skilla: "${name}"`);
     }
 
     const url = `/api/skills/bundle?name=${encodeURIComponent(name)}&path=${encodeURIComponent(path || '')}&repo_name=${encodeURIComponent(repo_name || '')}`;
@@ -270,28 +279,72 @@ async function installSkillToClientGlobal(dirHandle, name, path, repo_name, targ
         installed_at: new Date().toISOString()
     };
 
-    // Zapis bezpośrednio w <wybrany_folder_globalny>/<name>/ (bez zagnieżdżania .agents/skills/)
-    const skillDir = await dirHandle.getDirectoryHandle(name, { create: true });
+    // Zapis bezpośrednio w <wybrany_folder_globalny>/<safeSkillFolderName>/ (bez zagnieżdżania .agents/skills/)
+    let skillDir;
+    try {
+        skillDir = await dirHandle.getDirectoryHandle(safeSkillFolderName, { create: true });
+    } catch (dirErr) {
+        console.error(`[WebFS Global] getDirectoryHandle("${safeSkillFolderName}") w "${dirHandle.name}" nie powiodło się:`, dirErr);
+        if (dirErr && dirErr.name === 'SecurityError') {
+            throw new Error(
+                `Przeglądarka zablokowała zapis w folderze "${dirHandle.name}/${safeSkillFolderName}" (polityka bezpieczeństwa File System Access API: ${dirErr.message}). ` +
+                `Spróbuj ponownie wskazać folder globalny (kliknij badge statusu u góry) lub pobierz skill przyciskiem [📦 ZIP].`
+            );
+        }
+        throw dirErr;
+    }
 
-    for (const file of bundle.files) {
-        const parts = file.path.split('/');
+    const skippedFiles = [];
+    for (const file of (bundle.files || [])) {
+        const parts = String(file.path || '').replace(/\\/g, '/').split('/').filter(p => p && p !== '.' && p !== '..');
+        if (parts.length === 0) continue;
+
         let current = skillDir;
+        let blocked = false;
         for (let i = 0; i < parts.length - 1; i++) {
-            current = await current.getDirectoryHandle(parts[i], { create: true });
-        }
-        const fileHandle = await current.getFileHandle(parts[parts.length - 1], { create: true });
-        const writable = await fileHandle.createWritable();
-        if (file.is_binary) {
-            const binStr = atob(file.content);
-            const bytes = new Uint8Array(binStr.length);
-            for (let i = 0; i < binStr.length; i++) {
-                bytes[i] = binStr.charCodeAt(i);
+            const seg = parts[i].trim();
+            if (!seg) continue;
+            try {
+                current = await current.getDirectoryHandle(seg, { create: true });
+            } catch (subErr) {
+                console.error(`[WebFS Global] getDirectoryHandle("${seg}") dla "${file.path}" nie powiodło się:`, subErr);
+                if (subErr && subErr.name === 'SecurityError') {
+                    skippedFiles.push(file.path);
+                    blocked = true;
+                    break;
+                }
+                throw subErr;
             }
-            await writable.write(bytes);
-        } else {
-            await writable.write(file.content);
         }
-        await writable.close();
+        if (blocked) continue;
+
+        const fileName = parts[parts.length - 1].trim();
+        if (!fileName) continue;
+        try {
+            const fileHandle = await current.getFileHandle(fileName, { create: true });
+            const writable = await fileHandle.createWritable();
+            if (file.is_binary) {
+                const binStr = atob(file.content);
+                const bytes = new Uint8Array(binStr.length);
+                for (let i = 0; i < binStr.length; i++) {
+                    bytes[i] = binStr.charCodeAt(i);
+                }
+                await writable.write(bytes);
+            } else {
+                await writable.write(file.content);
+            }
+            await writable.close();
+        } catch (fileErr) {
+            console.error(`[WebFS Global] Zapis pliku "${file.path}" nie powiodło się:`, fileErr);
+            if (fileErr && fileErr.name === 'SecurityError' && fileName.toLowerCase() !== 'skill.md') {
+                skippedFiles.push(file.path);
+                continue;
+            }
+            throw fileErr;
+        }
+    }
+    if (skippedFiles.length > 0) {
+        console.warn(`[WebFS Global] Przeglądarka pominęła pliki zablokowane przez politykę bezpieczeństwa (${skippedFiles.length}):`, skippedFiles);
     }
 
     try {

@@ -138,7 +138,7 @@ graph TD
 * **Asynchroniczne Dialogi**: Autorski podsystem modali oparty na `Promise<boolean>` zastępujący synchroniczne, blokujące metody `alert()`/`confirm()`/`prompt()`.
 
 ### 3.2. Warstwa API Gateway (Backend)
-* **Framework**: FastAPI (Python 3.10–3.12+) z uvicorn jako serwerem ASGI.
+* **Framework**: FastAPI (Python 3.8–3.12+) z uvicorn jako serwerem ASGI.
 * **Polityka Pamięci Podręcznej (Cache Busting)**: Middleware wstrzykujący twarde nagłówki `Cache-Control: no-store, no-cache, must-revalidate` uniemożliwiające serwowanie nieaktualnego stanu w widokach WebView.
 * **Współbieżność Rozruchu**: Asynchroniczne wątki tła (`daemon=True`) dla pobierania metadanych GitHub i synchronizacji repozytoriów, zapewniające natychmiastową responsywność serwera po starcie.
 

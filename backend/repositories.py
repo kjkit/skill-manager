@@ -889,12 +889,18 @@ def get_repositories() -> List[Dict[str, Any]]:
 
         # 4. Automatyczne wykrywanie i odzyskiwanie osieroconych katalogów w REPOS_DIR
         if os.path.exists(REPOS_DIR) and os.path.isdir(REPOS_DIR):
+            def _normalize_repo_url(raw_url: str) -> str:
+                norm = (raw_url or "").strip().rstrip("/").lower()
+                if norm.endswith(".git"):
+                    norm = norm[:-4]
+                return norm
+
             existing_dir_names = {
                 os.path.basename(os.path.normpath(r.get("path", "")))
                 for r in repos if r.get("path")
             }
             existing_norm_urls = {
-                r.get("url", "").strip().rstrip("/").removesuffix(".git").lower()
+                _normalize_repo_url(r.get("url", ""))
                 for r in repos if r.get("url")
             }
             try:
@@ -906,7 +912,7 @@ def get_repositories() -> List[Dict[str, Any]]:
                             sub_items = []
                         if sub_items:
                             recovered_url = _detect_repo_url(entry.path)
-                            norm_rec_url = recovered_url.strip().rstrip("/").removesuffix(".git").lower() if recovered_url else ""
+                            norm_rec_url = _normalize_repo_url(recovered_url) if recovered_url else ""
                             if norm_rec_url and norm_rec_url in existing_norm_urls:
                                 continue
                             repos.append({

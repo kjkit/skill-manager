@@ -157,8 +157,13 @@ def is_safe_subpath(target_path: Union[str, Path], allowed_roots: List[Union[str
             if not root:
                 continue
             resolved_root = Path(root).resolve()
-            if resolved_target == resolved_root or resolved_target.is_relative_to(resolved_root):
+            if resolved_target == resolved_root:
                 return True
+            try:
+                resolved_target.relative_to(resolved_root)
+                return True
+            except ValueError:
+                continue
     except Exception:
         return False
     return False

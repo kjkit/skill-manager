@@ -448,12 +448,23 @@ async function pickClientProjectFolder() {
 // MODUŁ ZARZĄDZANIA WIDOKIEM GLOBALNYM SKILLI I ONBOARDINGIEM (REQ-GLOBAL-VIEW-01)
 // ==============================================================================
 
+function isRemoteServerAccess() {
+    const h = (window.location.hostname || '').toLowerCase();
+    return Boolean(h) && h !== 'localhost' && h !== '127.0.0.1' && h !== '::1' && h !== '[::1]';
+}
+
 function openGlobalOnboardingModal() {
     const modal = document.getElementById('global-folder-onboarding-modal');
     if (!modal) return;
     const sysEl = document.getElementById('onboarding-active-system-name');
     if (sysEl) {
         sysEl.textContent = (activeSystem === 'claude') ? 'Claude Code' : 'Google Antigravity';
+    }
+    // W trybie zdalnego serwera (np. Linux/LAN) domyślna ścieżka API dotyczy serwera (/home/...),
+    // a nie dysku klienta Windows/macOS — ukrywamy więc przycisk domyślnej ścieżki serwerowej.
+    const defaultBtn = document.getElementById('btn-use-default-global-path');
+    if (defaultBtn) {
+        defaultBtn.style.display = isRemoteServerAccess() ? 'none' : 'flex';
     }
     modal.style.display = 'flex';
     modal.classList.add('active');
@@ -493,13 +504,16 @@ async function requestGlobalFolderAccess() {
         const dirHandle = await window.showDirectoryPicker({ mode: 'readwrite' });
         clientGlobalDirHandle = dirHandle;
         clientGlobalHandleGranted = true;
+        defaultGlobalPathActive = false;
+        defaultGlobalPathInfo = null;
+        localStorage.removeItem('catalog_default_global_active_' + activeSystem);
         if (typeof FSStore !== 'undefined' && FSStore.saveGlobalHandle) {
             await FSStore.saveGlobalHandle(activeSystem, dirHandle);
         }
         await scanClientGlobalSkills(dirHandle);
         localStorage.setItem('catalog_has_global_folder_' + activeSystem, 'true');
+        await init();
         updateProjectStatusBadge();
-        renderSkills();
         const isEn = typeof getCurrentLanguage === 'function' && getCurrentLanguage() === 'en';
         const msg = t('global.toast_connected', { count: installedClientGlobalSkills.size }) || 
                     (isEn ? `Connected to global skills directory (${installedClientGlobalSkills.size} found).` : `Połączono z globalnym folderem skilli (${installedClientGlobalSkills.size} znalezionych).`);
@@ -513,6 +527,11 @@ async function requestGlobalFolderAccess() {
 }
 
 async function useDefaultGlobalPath() {
+    if (isRemoteServerAccess()) {
+        // Na zdalnym serwerze (np. Linux LAN) nie wolno używać ścieżki /home/... serwera jako globalnej ścieżki klienta Windows
+        await requestGlobalFolderAccess();
+        return;
+    }
     const sysLabel = (activeSystem === 'claude') ? 'Claude Code' : 'Google Antigravity';
     try {
         const res = await fetch(`/api/system/check_default_global_path?system=${activeSystem}`);
@@ -586,7 +605,7 @@ async function handleGlobalBadgeClick() {
         return;
     }
 
-    const isConnected = !!(clientGlobalDirHandle || defaultGlobalPathActive || localStorage.getItem('catalog_default_global_active_' + activeSystem) === 'true');
+    const isConnected = !!(clientGlobalDirHandle || (!isRemoteServerAccess() && (defaultGlobalPathActive || localStorage.getItem('catalog_default_global_active_' + activeSystem) === 'true')));
 
     // Po odświeżeniu strony Chromium wymaga jednego kliknięcia użytkownika, aby odnowić uprawnienie uchwytu z IndexedDB
     if (clientGlobalDirHandle && !clientGlobalHandleGranted && clientGlobalDirHandle.requestPermission) {
@@ -701,7 +720,7 @@ function updateProjectStatusBadge() {
             text.textContent = `🔒 Globalny (${sysLabel}): Kliknij, aby odblokować`;
             text.style.color = '#f59e0b';
             if (badge) badge.title = `Po odświeżeniu strony przeglądarka wymaga potwierdzenia dostępu do folderu: ${clientGlobalDirHandle.name}. Kliknij, aby odblokować.`;
-        } else if (defaultGlobalPathActive || localStorage.getItem('catalog_default_global_active_' + activeSystem) === 'true') {
+        } else if (!isRemoteServerAccess() && (defaultGlobalPathActive || localStorage.getItem('catalog_default_global_active_' + activeSystem) === 'true')) {
             const count = (activeSystem === 'claude') ? (installedClaude ? installedClaude.size : 0) : (installedGemini ? installedGemini.size : 0);
             dot.style.backgroundColor = '#10b981';
             text.textContent = t('global.badge_default_connected', { sys: sysLabel, count: count }) || `🌐 Globalny (${sysLabel}): Domyślny (${count})`;
@@ -1495,9 +1514,17 @@ async function init(forceSkillsReload = false) {
         installedClaudeProjectKeys = new Set(installedData.claude_project_keys || []);
         installedDetails = installedData.installed_details || {};
 
-        // Gdy aktywny jest lokalny globalny folder Web FS na PC klienta (z przyznanym uprawnieniem),
-        // to on jest źródłem prawdy dla zainstalowanych skilli globalnych aktywnego systemu.
-        if (clientGlobalDirHandle && clientGlobalHandleGranted) {
+        // W trybie zdalnego serwera (np. przeglądarka Windows -> serwer Linux LAN)
+        // lub gdy aktywny jest lokalny globalny folder Web FS na PC klienta,
+        // nie mieszamy globalnego stanu zdalnego serwera (/home/...) ze stanem komputera klienta.
+        const useClientGlobalOnly = isRemoteServerAccess() || (clientGlobalDirHandle && clientGlobalHandleGranted);
+        if (isRemoteServerAccess()) {
+            defaultGlobalPathActive = false;
+            defaultGlobalPathInfo = null;
+            localStorage.removeItem('catalog_default_global_active_gemini');
+            localStorage.removeItem('catalog_default_global_active_claude');
+        }
+        if (useClientGlobalOnly) {
             const globalPrefix = activeSystem === 'claude' ? 'claude_global:' : 'gemini_global:';
             Object.keys(installedDetails).forEach(k => {
                 if (k.startsWith(globalPrefix)) delete installedDetails[k];
@@ -1509,15 +1536,17 @@ async function init(forceSkillsReload = false) {
                 installedGemini = new Set();
                 installedGeminiKeys = new Set();
             }
-            for (const name of installedClientGlobalSkills) {
-                const orig = clientGlobalSkillOrigins[name] || {};
-                const ukey = orig.unique_key || (orig.repo_name ? `${orig.repo_name}:${orig.path || name}` : name);
-                if (activeSystem === 'claude') {
-                    installedClaude.add(name);
-                    if (ukey) installedClaudeKeys.add(ukey);
-                } else {
-                    installedGemini.add(name);
-                    if (ukey) installedGeminiKeys.add(ukey);
+            if (clientGlobalDirHandle && clientGlobalHandleGranted) {
+                for (const name of installedClientGlobalSkills) {
+                    const orig = clientGlobalSkillOrigins[name] || {};
+                    const ukey = orig.unique_key || (orig.repo_name ? `${orig.repo_name}:${orig.path || name}` : name);
+                    if (activeSystem === 'claude') {
+                        installedClaude.add(name);
+                        if (ukey) installedClaudeKeys.add(ukey);
+                    } else {
+                        installedGemini.add(name);
+                        if (ukey) installedGeminiKeys.add(ukey);
+                    }
                 }
             }
         }

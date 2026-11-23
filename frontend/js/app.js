@@ -504,12 +504,23 @@ async function requestGlobalFolderAccess() {
     }
 
     try {
-        const dirHandle = await window.showDirectoryPicker({ mode: 'readwrite' });
+        let dirHandle = await window.showDirectoryPicker({ mode: 'readwrite' });
+        // Jeśli użytkownik wskazał katalog nadrzędny (np. .gemini/antigravity-cli lub .claude),
+        // automatycznie zejdź do podkatalogu 'skills', jeśli istnieje.
+        if (dirHandle && dirHandle.name && dirHandle.name.toLowerCase() !== 'skills') {
+            try {
+                const subSkills = await dirHandle.getDirectoryHandle('skills');
+                if (subSkills) {
+                    dirHandle = subSkills;
+                }
+            } catch (e) {}
+        }
         clientGlobalDirHandle = dirHandle;
         clientGlobalHandleGranted = true;
         defaultGlobalPathActive = false;
         defaultGlobalPathInfo = null;
         localStorage.removeItem('catalog_default_global_active_' + activeSystem);
+        localStorage.removeItem('catalog_dismissed_global_onboarding');
         if (typeof FSStore !== 'undefined' && FSStore.saveGlobalHandle) {
             await FSStore.saveGlobalHandle(activeSystem, dirHandle);
         }
@@ -1457,29 +1468,29 @@ async function init(forceSkillsReload = false) {
             isClientSideProject = false;
         }
 
-        // Global skills handle and onboarding verification when no project selected
-        if (!projectPath) {
-            if (!clientGlobalDirHandle && typeof FSStore !== 'undefined' && FSStore.getGlobalHandle) {
-                clientGlobalDirHandle = await FSStore.getGlobalHandle(activeSystem);
-            }
-            if (clientGlobalDirHandle) {
-                try {
-                    let perm = await clientGlobalDirHandle.queryPermission({ mode: 'readwrite' });
-                    if (perm !== 'granted') {
-                        perm = await clientGlobalDirHandle.queryPermission({ mode: 'read' });
-                    }
-                    if (perm === 'granted') {
-                        clientGlobalHandleGranted = true;
-                        await scanClientGlobalSkills(clientGlobalDirHandle);
-                    } else {
-                        clientGlobalHandleGranted = false;
-                    }
-                } catch (e) {
-                    clientGlobalHandleGranted = false;
-                    console.warn("Nie można automatycznie odczytać uprawnień folderu globalnego:", e);
+        // Global skills handle (always load/scan if granted, even when a project is active; onboarding only without project)
+        if (!clientGlobalDirHandle && typeof FSStore !== 'undefined' && FSStore.getGlobalHandle) {
+            clientGlobalDirHandle = await FSStore.getGlobalHandle(activeSystem);
+        }
+        if (clientGlobalDirHandle) {
+            try {
+                let perm = await clientGlobalDirHandle.queryPermission({ mode: 'readwrite' });
+                if (perm !== 'granted') {
+                    perm = await clientGlobalDirHandle.queryPermission({ mode: 'read' });
                 }
-            } else {
+                if (perm === 'granted') {
+                    clientGlobalHandleGranted = true;
+                    await scanClientGlobalSkills(clientGlobalDirHandle);
+                } else {
+                    clientGlobalHandleGranted = false;
+                }
+            } catch (e) {
                 clientGlobalHandleGranted = false;
+                console.warn("Nie można automatycznie odczytać uprawnień folderu globalnego:", e);
+            }
+        } else {
+            clientGlobalHandleGranted = false;
+            if (!projectPath) {
                 const dismissed = localStorage.getItem('catalog_dismissed_global_onboarding');
                 if (!dismissed) {
                     setTimeout(() => openGlobalOnboardingModal(), 600);

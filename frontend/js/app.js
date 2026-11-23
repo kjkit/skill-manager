@@ -422,7 +422,7 @@ async function pickClientProjectFolder() {
     }
 
     try {
-        const dirHandle = await window.showDirectoryPicker({ mode: 'readwrite' });
+        const dirHandle = await window.showDirectoryPicker({ id: 'asm-project-folder', mode: 'readwrite' });
         clientProjectDirHandle = dirHandle;
         isClientSideProject = true;
         projectPath = `[Lokalny PC] ${dirHandle.name}`;
@@ -453,18 +453,112 @@ function isRemoteServerAccess() {
     return Boolean(h) && h !== 'localhost' && h !== '127.0.0.1' && h !== '::1' && h !== '[::1]';
 }
 
-function openGlobalOnboardingModal() {
+function getClientDefaultGlobalPathLabel(sys = activeSystem) {
+    const isWin = /win/i.test(navigator.platform || navigator.userAgent || '');
+    if (sys === 'claude') {
+        return isWin ? '%USERPROFILE%\\.claude\\skills' : '~/.claude/skills';
+    }
+    return isWin ? '%USERPROFILE%\\.gemini\\antigravity-cli\\skills' : '~/.gemini/antigravity-cli/skills';
+}
+
+function showScopeChooseStep() {
+    const stepChoose = document.getElementById('scope-step-choose');
+    const stepGlobal = document.getElementById('scope-step-global');
+    if (stepChoose) stepChoose.style.display = 'block';
+    if (stepGlobal) stepGlobal.style.display = 'none';
+}
+
+function showGlobalScopeStep() {
+    const stepChoose = document.getElementById('scope-step-choose');
+    const stepGlobal = document.getElementById('scope-step-global');
+    if (stepChoose) stepChoose.style.display = 'none';
+    if (stepGlobal) stepGlobal.style.display = 'block';
+
+    const fullLabel = (activeSystem === 'claude') ? 'Claude Code' : 'Google Antigravity (Agy)';
+    const fullEl = document.getElementById('scope-global-agent-full');
+    if (fullEl) fullEl.textContent = fullLabel;
+
+    const pathEl = document.getElementById('scope-default-global-path-display');
+    if (pathEl) pathEl.textContent = getClientDefaultGlobalPathLabel(activeSystem);
+
+    const hintEl = document.getElementById('scope-global-permission-hint');
+    if (hintEl) {
+        if (!isRemoteServerAccess()) {
+            hintEl.textContent = 'Aplikacja działa lokalnie — potwierdzenie domyślnej ścieżki automatycznie sprawdzi i podłączy ten katalog w systemie.';
+        } else if (clientGlobalDirHandle && !clientGlobalHandleGranted) {
+            hintEl.textContent = `Zapisany uchwyt folderu "${clientGlobalDirHandle.name}" czeka na potwierdzenie uprawnień — kliknięcie odblokuje go jednym kliknięciem.`;
+        } else {
+            hintEl.textContent = 'Kliknij poniżej, aby potwierdzić domyślną ścieżkę i przyznać uprawnienia do odczytu/zapisu (ścieżka zostanie skopiowana do schowka — w oknie wyboru folderu wklej ją przez Ctrl+V).';
+        }
+    }
+}
+
+async function copyDefaultGlobalPathHint() {
+    const pathText = getClientDefaultGlobalPathLabel(activeSystem);
+    try {
+        await navigator.clipboard.writeText(pathText);
+        showToast(`Skopiowano ścieżkę: ${pathText}`, 'success');
+    } catch (e) {
+        showToast(pathText, 'info');
+    }
+}
+
+async function chooseLocalProjectScope() {
+    closeGlobalOnboardingModal(false);
+    await pickClientProjectFolder();
+}
+
+async function confirmDefaultGlobalPathWithPermission() {
+    // 1. Lokalny serwer (localhost): użyj bezpośrednio backendowej ścieżki domyślnej
+    if (!isRemoteServerAccess()) {
+        await useDefaultGlobalPath();
+        return;
+    }
+
+    // 2. Zdalny serwer + zapisany już uchwyt w IndexedDB: poproś o uprawnienie jednym kliknięciem
+    if (clientGlobalDirHandle && clientGlobalDirHandle.requestPermission) {
+        try {
+            const req = await clientGlobalDirHandle.requestPermission({ mode: 'readwrite' });
+            if (req === 'granted') {
+                clientGlobalHandleGranted = true;
+                localStorage.removeItem('catalog_dismissed_global_onboarding');
+                closeGlobalOnboardingModal(false);
+                await scanClientGlobalSkills(clientGlobalDirHandle);
+                await init();
+                updateProjectStatusBadge();
+                showToast(`Odblokowano globalny folder (${installedClientGlobalSkills.size} skilli).`, 'success');
+                return;
+            }
+        } catch (e) {
+            console.warn("Nie udało się odnowić zapisanego uchwytu, otwieram selektor:", e);
+        }
+    }
+
+    // 3. Zdalny serwer bez uchwytu: skopiuj domyślną ścieżkę do schowka i otwórz natywny picker uprawnień
+    const defaultPath = getClientDefaultGlobalPathLabel(activeSystem);
+    try {
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+            await navigator.clipboard.writeText(defaultPath);
+        }
+    } catch (e) {}
+    await requestGlobalFolderAccess(false);
+}
+
+function openGlobalOnboardingModal(initialStep = 'choose') {
     const modal = document.getElementById('global-folder-onboarding-modal');
     if (!modal) return;
     const sysEl = document.getElementById('onboarding-active-system-name');
     if (sysEl) {
         sysEl.textContent = (activeSystem === 'claude') ? 'Claude Code' : 'Google Antigravity';
     }
-    // W trybie zdalnego serwera (np. Linux/LAN) domyślna ścieżka API dotyczy serwera (/home/...),
-    // a nie dysku klienta Windows/macOS — ukrywamy więc przycisk domyślnej ścieżki serwerowej.
-    const defaultBtn = document.getElementById('btn-use-default-global-path');
-    if (defaultBtn) {
-        defaultBtn.style.display = isRemoteServerAccess() ? 'none' : 'flex';
+    const shortEl = document.getElementById('scope-global-agent-label');
+    if (shortEl) {
+        shortEl.textContent = (activeSystem === 'claude') ? 'Claude' : 'Agy';
+    }
+    if (initialStep === 'global') {
+        showGlobalScopeStep();
+    } else {
+        showScopeChooseStep();
     }
     modal.style.display = 'flex';
     modal.classList.add('active');
@@ -491,7 +585,7 @@ function handleGlobalOnboardingBackdrop(event) {
     }
 }
 
-async function requestGlobalFolderAccess() {
+async function requestGlobalFolderAccess(isCustomPath = false) {
     closeGlobalOnboardingModal(false);
     if (!('showDirectoryPicker' in window)) {
         const isEn = typeof getCurrentLanguage === 'function' && getCurrentLanguage() === 'en';
@@ -504,7 +598,8 @@ async function requestGlobalFolderAccess() {
     }
 
     try {
-        let dirHandle = await window.showDirectoryPicker({ mode: 'readwrite' });
+        const pickerId = isCustomPath ? `asm-global-custom-${activeSystem}` : `asm-global-default-${activeSystem}`;
+        let dirHandle = await window.showDirectoryPicker({ id: pickerId, mode: 'readwrite' });
         // Jeśli użytkownik wskazał katalog nadrzędny (np. .gemini/antigravity-cli lub .claude),
         // automatycznie zejdź do podkatalogu 'skills', jeśli istnieje.
         if (dirHandle && dirHandle.name && dirHandle.name.toLowerCase() !== 'skills') {
@@ -614,70 +709,7 @@ async function useDefaultGlobalPath() {
 }
 
 async function handleGlobalBadgeClick() {
-    if (projectPath) {
-        await browseProjectFolder();
-        return;
-    }
-
-    const isConnected = !!(clientGlobalDirHandle || (!isRemoteServerAccess() && (defaultGlobalPathActive || localStorage.getItem('catalog_default_global_active_' + activeSystem) === 'true')));
-
-    // Po odświeżeniu strony Chromium wymaga jednego kliknięcia użytkownika, aby odnowić uprawnienie uchwytu z IndexedDB
-    if (clientGlobalDirHandle && !clientGlobalHandleGranted && clientGlobalDirHandle.requestPermission) {
-        try {
-            const req = await clientGlobalDirHandle.requestPermission({ mode: 'readwrite' });
-            if (req === 'granted') {
-                clientGlobalHandleGranted = true;
-                localStorage.removeItem('catalog_dismissed_global_onboarding');
-                await scanClientGlobalSkills(clientGlobalDirHandle);
-                await init();
-                updateProjectStatusBadge();
-                return;
-            }
-        } catch (e) {
-            console.warn("Nie udało się odnowić uprawnień do globalnego folderu:", e);
-        }
-    }
-
-    // Jeśli użytkownik jest w trybie "Widok serwera" (bez uchwytu PC), kliknięcie badge'a od razu prosi o dostęp do folderu na komputerze
-    if (!clientGlobalDirHandle && localStorage.getItem('catalog_dismissed_global_onboarding') === 'true') {
-        await requestGlobalFolderAccess();
-        return;
-    }
-
-    if (!isConnected) {
-        openGlobalOnboardingModal();
-    } else {
-        const sysLabel = (activeSystem === 'claude') ? 'Claude Code' : 'Google Antigravity';
-        const isEn = typeof getCurrentLanguage === 'function' && getCurrentLanguage() === 'en';
-        const folderName = clientGlobalDirHandle ? clientGlobalDirHandle.name : 'Domyślna ścieżka systemowa';
-        const confirmMsg = t('global.disconnect_confirm', { sys: sysLabel }) || 
-            (isEn ? `Global skills folder is connected (${folderName}). Do you want to select a different folder?` : `Folder globalny jest połączony (${folderName}). Czy chcesz wskazać inny folder?`);
-        
-        const changeFolder = await showCustomConfirm(
-            t('dialog.confirm_title') || 'Potwierdzenie',
-            confirmMsg,
-            isEn ? 'Change folder' : 'Zmień folder',
-            isEn ? 'Disconnect' : 'Rozłącz'
-        );
-
-        if (changeFolder) {
-            await requestGlobalFolderAccess();
-        } else {
-            if (typeof FSStore !== 'undefined' && FSStore.clearGlobalHandle) {
-                await FSStore.clearGlobalHandle(activeSystem);
-            }
-            clientGlobalDirHandle = null;
-            clientGlobalHandleGranted = false;
-            defaultGlobalPathActive = false;
-            defaultGlobalPathInfo = null;
-            installedClientGlobalSkills.clear();
-            clientGlobalSkillOrigins = {};
-            localStorage.removeItem('catalog_has_global_folder_' + activeSystem);
-            localStorage.removeItem('catalog_default_global_active_' + activeSystem);
-            updateProjectStatusBadge();
-            renderSkills();
-        }
-    }
+    openGlobalOnboardingModal('choose');
 }
 
 async function scanClientGlobalSkills(dirHandle) {
@@ -3602,7 +3634,7 @@ function closeFolderPickerModal() {
 }
 
 async function browseProjectFolder() {
-    await pickClientProjectFolder();
+    openGlobalOnboardingModal('choose');
 }
 
 async function loadFolderPickerPath(targetPath) {

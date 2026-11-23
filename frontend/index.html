@@ -500,40 +500,70 @@ Analiza Architektury Interfejsu Użytkownika (UI Layer Decomposition):
         </div>
     </div>
 
-    <!-- Global Folder Onboarding Modal (First visit without project) -->
+    <!-- Unified Scope & Folder Selection Modal (Local Project vs Global Agent Path) -->
     <div id="global-folder-onboarding-modal" class="modal-overlay" onclick="handleGlobalOnboardingBackdrop(event)" style="display: none;">
-        <div class="modal-content" onclick="event.stopPropagation()" style="max-width: 620px;">
+        <div class="modal-content" onclick="event.stopPropagation()" style="max-width: 640px;">
             <div class="modal-header">
                 <div class="modal-title-wrap">
-                    <h2 class="modal-title" data-i18n="modal.global_onboard.title">🌐 Konfiguracja Globalnych Skilli</h2>
-                    <span class="modal-subtitle" data-i18n="modal.global_onboard.subtitle">Wykryto brak wybranego projektu lokalnego (Widok globalny)</span>
+                    <h2 class="modal-title" id="scope-modal-title">🧭 Wybór ścieżki skilli (Lokalna / Globalna)</h2>
+                    <span class="modal-subtitle" id="scope-modal-subtitle">Wybierz kontekst pracy dla aktywnego agenta AI (<strong id="onboarding-active-system-name">Google Antigravity</strong>)</span>
                 </div>
                 <button class="modal-close" onclick="closeGlobalOnboardingModal(false)" aria-label="Zamknij okno">&times;</button>
             </div>
             <div class="modal-body" style="padding: 20px;">
-                <p style="margin-bottom: 14px; font-size: 0.95rem; line-height: 1.5; color: var(--text-main);" data-i18n="modal.global_onboard.desc">
-                    Menedżer działa w trybie globalnym dla wybranego agenta AI (<strong id="onboarding-active-system-name">Google Antigravity</strong>). Aby przeglądarka mogła wyświetlić Twoje zainstalowane skille i zarządzać nimi bez backendu, wskaż swój folder globalny na dysku:
-                </p>
-
-                <div style="background: rgba(15, 23, 42, 0.7); border: 1px solid rgba(139, 92, 246, 0.25); border-radius: 8px; padding: 12px 16px; margin-bottom: 18px;">
-                    <div style="font-size: 0.8rem; font-weight: 600; color: #a78bfa; margin-bottom: 6px;" data-i18n="modal.global_onboard.default_paths_title">Domyślne lokalizacje w systemie:</div>
-                    <div style="font-family: var(--font-mono); font-size: 0.82rem; color: #e2e8f0; line-height: 1.6;">
-                        <div>• <strong>Antigravity:</strong> <code style="background: rgba(0,0,0,0.4); padding: 2px 6px; border-radius: 4px;">~/.gemini/antigravity-cli/skills</code></div>
-                        <div style="margin-top: 4px;">• <strong>Claude Code:</strong> <code style="background: rgba(0,0,0,0.4); padding: 2px 6px; border-radius: 4px;">~/.claude/skills</code></div>
+                <!-- KROK 1: Wybór Lokalny vs Globalny -->
+                <div id="scope-step-choose">
+                    <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 14px; margin-bottom: 18px;">
+                        <button type="button" id="btn-scope-local" onclick="chooseLocalProjectScope()" style="text-align: left; background: rgba(6, 182, 212, 0.1); border: 1px solid rgba(6, 182, 212, 0.35); border-radius: 10px; padding: 16px; cursor: pointer; color: var(--text-main); transition: border-color 0.2s, background 0.2s;">
+                            <div style="font-size: 1.05rem; font-weight: 700; color: #22d3ee; margin-bottom: 6px;">📁 Ścieżka lokalna (Projekt)</div>
+                            <div style="font-size: 0.84rem; color: var(--text-muted); line-height: 1.45;">
+                                Od razu otwiera okno wyboru folderu projektu na Twoim komputerze i przyznania uprawnień (<code>.agents/skills</code> / <code>.claude/skills</code>).
+                            </div>
+                        </button>
+                        <button type="button" id="btn-scope-global" onclick="showGlobalScopeStep()" style="text-align: left; background: rgba(16, 185, 129, 0.1); border: 1px solid rgba(16, 185, 129, 0.35); border-radius: 10px; padding: 16px; cursor: pointer; color: var(--text-main); transition: border-color 0.2s, background 0.2s;">
+                            <div style="font-size: 1.05rem; font-weight: 700; color: #34d399; margin-bottom: 6px;">🌐 Ścieżka globalna (<span id="scope-global-agent-label">Agy</span>)</div>
+                            <div style="font-size: 0.84rem; color: var(--text-muted); line-height: 1.45;">
+                                Konfiguracja domyślnego folderu globalnego dla aktywnego agenta AI — potwierdź ścieżkę domyślną i nadaj uprawnienia lub wskaż inny folder.
+                            </div>
+                        </button>
+                    </div>
+                    <div style="display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap;">
+                        <button class="folder-cancel-btn" onclick="closeGlobalOnboardingModal(true)" data-i18n="modal.global_onboard.skip_btn" style="padding: 8px 16px;">
+                            Pomiń / Użyj widoku serwera
+                        </button>
+                        <button class="folder-cancel-btn" onclick="closeGlobalOnboardingModal(false)" style="padding: 8px 16px;">
+                            Anuluj
+                        </button>
                     </div>
                 </div>
 
-                <div style="display: flex; justify-content: space-between; align-items: center; margin-top: 20px; gap: 10px; flex-wrap: wrap;">
-                    <button class="folder-cancel-btn" onclick="closeGlobalOnboardingModal(true)" data-i18n="modal.global_onboard.skip_btn" style="padding: 8px 16px;">
-                        Pomiń / Użyj widoku serwera
-                    </button>
-                    <div style="display: flex; gap: 8px; align-items: center;">
-                        <button id="btn-use-default-global-path" onclick="useDefaultGlobalPath()" class="action-btn" style="background: rgba(139, 92, 246, 0.2); border: 1px solid rgba(139, 92, 246, 0.4); color: #c4b5fd; padding: 10px 18px; border-radius: 8px; font-weight: 600; cursor: pointer; display: flex; align-items: center; gap: 6px;" data-i18n="modal.global_onboard.use_default_btn">
-                            ⚡ Użyj domyślnej ścieżki
+                <!-- KROK 2: Ścieżka globalna (Domyślna + permission lub Inna) -->
+                <div id="scope-step-global" style="display: none;">
+                    <p style="margin-bottom: 14px; font-size: 0.92rem; line-height: 1.5; color: var(--text-main);">
+                        Domyślna ścieżka globalna dla <strong id="scope-global-agent-full">Google Antigravity</strong> na Twoim komputerze:
+                    </p>
+
+                    <div style="background: rgba(15, 23, 42, 0.75); border: 1px solid rgba(16, 185, 129, 0.3); border-radius: 8px; padding: 12px 14px; margin-bottom: 14px; display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;">
+                        <code id="scope-default-global-path-display" style="font-family: var(--font-mono); font-size: 0.84rem; color: #6ee7b7; word-break: break-all;">%USERPROFILE%\.gemini\antigravity-cli\skills</code>
+                        <button type="button" onclick="copyDefaultGlobalPathHint()" class="folder-cancel-btn" style="padding: 5px 10px; font-size: 0.78rem;">📋 Kopiuj</button>
+                    </div>
+
+                    <p id="scope-global-permission-hint" style="margin-bottom: 18px; font-size: 0.82rem; color: var(--text-muted); line-height: 1.45;">
+                        Kliknij poniżej, aby potwierdzić domyślną ścieżkę i przyznać uprawnienia do zapisu/odczytu (ścieżka zostanie skopiowana do schowka, więc w oknie Windows wystarczy wkleić ją przez Ctrl+V).
+                    </p>
+
+                    <div style="display: flex; justify-content: space-between; align-items: center; margin-top: 16px; gap: 10px; flex-wrap: wrap;">
+                        <button type="button" class="folder-cancel-btn" onclick="showScopeChooseStep()" style="padding: 8px 14px;">
+                            ← Wstecz
                         </button>
-                        <button id="btn-select-global-folder" onclick="requestGlobalFolderAccess()" class="action-btn" style="background: var(--primary-gradient); color: #fff; padding: 10px 22px; border: none; border-radius: 8px; font-weight: 600; cursor: pointer; display: flex; align-items: center; gap: 8px;" data-i18n="modal.global_onboard.select_btn">
-                            📁 Wskaż folder globalny
-                        </button>
+                        <div style="display: flex; gap: 8px; align-items: center; flex-wrap: wrap;">
+                            <button type="button" id="btn-select-other-global-folder" onclick="requestGlobalFolderAccess(true)" class="action-btn" style="background: rgba(139, 92, 246, 0.18); border: 1px solid rgba(139, 92, 246, 0.4); color: #c4b5fd; padding: 10px 16px; border-radius: 8px; font-weight: 600; cursor: pointer;">
+                                📂 Wybierz inną ścieżkę globalną
+                            </button>
+                            <button type="button" id="btn-confirm-default-global-path" onclick="confirmDefaultGlobalPathWithPermission()" class="action-btn" style="background: var(--primary-gradient); color: #fff; padding: 10px 18px; border: none; border-radius: 8px; font-weight: 600; cursor: pointer;">
+                                ✅ Potwierdź domyślną i daj uprawnienia
+                            </button>
+                        </div>
                     </div>
                 </div>
             </div>
@@ -579,6 +609,6 @@ Analiza Architektury Interfejsu Użytkownika (UI Layer Decomposition):
     <script src="/static/js/i18n.js?v=3"></script>
     <script src="/static/js/modules/fs_store.js?v=3"></script>
     <script src="/static/js/modules/catalog_utils.js?v=1"></script>
-    <script src="/static/js/app.js?v=30" defer></script>
+    <script src="/static/js/app.js?v=31" defer></script>
 </body>
 </html>

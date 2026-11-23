@@ -31,12 +31,21 @@
         });
     }
 
+    function _awaitTransaction(tx) {
+        return new Promise((resolve, reject) => {
+            tx.oncomplete = () => resolve();
+            tx.onerror = () => reject(tx.error);
+            tx.onabort = () => reject(tx.error || new Error('IndexedDB transaction aborted'));
+        });
+    }
+
     async function saveDirHandle(handle) {
         try {
             const db = await openFSDatabase();
             if (!db) return;
             const tx = db.transaction(FS_STORE_NAME, 'readwrite');
             tx.objectStore(FS_STORE_NAME).put(handle, 'savedDirHandle');
+            await _awaitTransaction(tx);
         } catch (e) {
             console.warn("Nie udało się zapisać uchwytu katalogu w IndexedDB:", e);
         }
@@ -63,6 +72,7 @@
             if (!db) return;
             const tx = db.transaction(FS_STORE_NAME, 'readwrite');
             tx.objectStore(FS_STORE_NAME).delete('savedDirHandle');
+            await _awaitTransaction(tx);
         } catch (e) {}
     }
 
@@ -77,6 +87,7 @@
             const key = _getGlobalKey(system);
             const tx = db.transaction(FS_STORE_NAME, 'readwrite');
             tx.objectStore(FS_STORE_NAME).put(handle, key);
+            await _awaitTransaction(tx);
         } catch (e) {
             console.warn("Nie udało się zapisać globalnego uchwytu w IndexedDB:", e);
         }
@@ -105,6 +116,7 @@
             const key = _getGlobalKey(system);
             const tx = db.transaction(FS_STORE_NAME, 'readwrite');
             tx.objectStore(FS_STORE_NAME).delete(key);
+            await _awaitTransaction(tx);
         } catch (e) {}
     }
 

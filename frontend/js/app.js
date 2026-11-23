@@ -2782,6 +2782,7 @@ statusBtns.forEach(btn => {
 });
 
 async function selectSystem(sys) {
+    const systemChanged = (activeSystem !== sys);
     activeSystem = sys;
     localStorage.setItem('catalog_activeSystem', sys);
     
@@ -2794,35 +2795,38 @@ async function selectSystem(sys) {
         }
     });
 
-    if (!projectPath) {
-        if (typeof FSStore !== 'undefined' && FSStore.getGlobalHandle) {
-            clientGlobalDirHandle = await FSStore.getGlobalHandle(sys);
-            if (clientGlobalDirHandle) {
-                try {
-                    let perm = await clientGlobalDirHandle.queryPermission({ mode: 'readwrite' });
-                    if (perm !== 'granted') {
-                        perm = await clientGlobalDirHandle.queryPermission({ mode: 'read' });
-                    }
-                    if (perm === 'granted') {
-                        clientGlobalHandleGranted = true;
-                        await scanClientGlobalSkills(clientGlobalDirHandle);
-                    } else {
-                        clientGlobalHandleGranted = false;
-                        installedClientGlobalSkills.clear();
-                        clientGlobalSkillOrigins = {};
-                    }
-                } catch (e) {
-                    clientGlobalHandleGranted = false;
-                }
-            } else {
-                clientGlobalHandleGranted = false;
-                installedClientGlobalSkills.clear();
-                clientGlobalSkillOrigins = {};
+    if (typeof FSStore !== 'undefined' && FSStore.getGlobalHandle) {
+        // Nie nadpisuj już załadowanego i przyznanego uchwytu, jeśli system się nie zmienił
+        if (systemChanged || !clientGlobalDirHandle) {
+            const savedHandle = await FSStore.getGlobalHandle(sys);
+            if (savedHandle || systemChanged) {
+                clientGlobalDirHandle = savedHandle;
             }
         }
-        updateProjectStatusBadge();
+        if (clientGlobalDirHandle) {
+            try {
+                let perm = await clientGlobalDirHandle.queryPermission({ mode: 'readwrite' });
+                if (perm !== 'granted') {
+                    perm = await clientGlobalDirHandle.queryPermission({ mode: 'read' });
+                }
+                if (perm === 'granted') {
+                    clientGlobalHandleGranted = true;
+                    await scanClientGlobalSkills(clientGlobalDirHandle);
+                } else {
+                    clientGlobalHandleGranted = false;
+                    installedClientGlobalSkills.clear();
+                    clientGlobalSkillOrigins = {};
+                }
+            } catch (e) {
+                clientGlobalHandleGranted = false;
+            }
+        } else {
+            clientGlobalHandleGranted = false;
+            installedClientGlobalSkills.clear();
+            clientGlobalSkillOrigins = {};
+        }
     }
-    
+    updateProjectStatusBadge();
     renderSkills();
 }
 

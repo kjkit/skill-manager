@@ -479,6 +479,9 @@ function closeGlobalOnboardingModal(skip = false) {
     updateBodyScrollLock();
     if (skip) {
         localStorage.setItem('catalog_dismissed_global_onboarding', 'true');
+        if (!clientGlobalDirHandle) {
+            init();
+        }
     }
 }
 
@@ -1514,10 +1517,12 @@ async function init(forceSkillsReload = false) {
         installedClaudeProjectKeys = new Set(installedData.claude_project_keys || []);
         installedDetails = installedData.installed_details || {};
 
-        // W trybie zdalnego serwera (np. przeglądarka Windows -> serwer Linux LAN)
-        // lub gdy aktywny jest lokalny globalny folder Web FS na PC klienta,
-        // nie mieszamy globalnego stanu zdalnego serwera (/home/...) ze stanem komputera klienta.
-        const useClientGlobalOnly = isRemoteServerAccess() || (clientGlobalDirHandle && clientGlobalHandleGranted);
+        // Gdy aktywny jest lokalny globalny folder Web FS na PC klienta (z przyznanym uprawnieniem),
+        // to on jest źródłem prawdy dla zainstalowanych skilli globalnych.
+        // W trybie zdalnego serwera bez podpiętego folderu klienta widok serwera (/api/installed)
+        // jest aktywny, jeśli użytkownik wybrał "Pomiń / użyj widoku serwera".
+        const serverViewExplicitlyChosen = localStorage.getItem('catalog_dismissed_global_onboarding') === 'true';
+        const useClientGlobalOnly = (clientGlobalDirHandle && clientGlobalHandleGranted) || (isRemoteServerAccess() && !serverViewExplicitlyChosen);
         if (isRemoteServerAccess()) {
             defaultGlobalPathActive = false;
             defaultGlobalPathInfo = null;

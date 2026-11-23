@@ -57,6 +57,7 @@ let installedClientProjectSkills = new Set();   // Nazwy skilli zainstalowanych 
 let clientProjectSkillOrigins = {};             // Metadane tożsamości skilli w projekcie klienta: name -> { repo_name, path, unique_key }
 let isClientSideProject = false;                // Czy aktywny kontekst projektowy jest obsługiwany przez przeglądarkę
 let clientGlobalDirHandle = null;               // Uchwyt do globalnego folderu skilli klienta (Web File System Access API)
+let clientGlobalHandleGranted = false;          // Czy przeglądarka potwierdziła w tej sesji uprawnienie odczytu/zapisu do clientGlobalDirHandle
 let installedClientGlobalSkills = new Set();    // Nazwy skilli wykrytych w globalnym folderze klienta
 let clientGlobalSkillOrigins = {};              // Metadane tożsamości skilli w globalnym folderze: name -> { repo_name, path, unique_key, version }
 let defaultGlobalPathActive = false;            // Flaga autoryzacji domyślnej ścieżki globalnej systemu AI
@@ -253,6 +254,7 @@ async function installSkillToClientGlobal(dirHandle, name, path, repo_name, targ
                 throw new Error("Wymagane uprawnienie do zapisu w globalnym folderze skilli zostało odrzucone.");
             }
         }
+        clientGlobalHandleGranted = true;
     }
 
     const safeSkillFolderName = String(name || '')
@@ -490,6 +492,7 @@ async function requestGlobalFolderAccess() {
     try {
         const dirHandle = await window.showDirectoryPicker({ mode: 'readwrite' });
         clientGlobalDirHandle = dirHandle;
+        clientGlobalHandleGranted = true;
         if (typeof FSStore !== 'undefined' && FSStore.saveGlobalHandle) {
             await FSStore.saveGlobalHandle(activeSystem, dirHandle);
         }
@@ -585,6 +588,22 @@ async function handleGlobalBadgeClick() {
 
     const isConnected = !!(clientGlobalDirHandle || defaultGlobalPathActive || localStorage.getItem('catalog_default_global_active_' + activeSystem) === 'true');
 
+    // Po odświeżeniu strony Chromium wymaga jednego kliknięcia użytkownika, aby odnowić uprawnienie uchwytu z IndexedDB
+    if (clientGlobalDirHandle && !clientGlobalHandleGranted && clientGlobalDirHandle.requestPermission) {
+        try {
+            const req = await clientGlobalDirHandle.requestPermission({ mode: 'readwrite' });
+            if (req === 'granted') {
+                clientGlobalHandleGranted = true;
+                await scanClientGlobalSkills(clientGlobalDirHandle);
+                await init();
+                updateProjectStatusBadge();
+                return;
+            }
+        } catch (e) {
+            console.warn("Nie udało się odnowić uprawnień do globalnego folderu:", e);
+        }
+    }
+
     if (!isConnected) {
         openGlobalOnboardingModal();
     } else {
@@ -608,6 +627,7 @@ async function handleGlobalBadgeClick() {
                 await FSStore.clearGlobalHandle(activeSystem);
             }
             clientGlobalDirHandle = null;
+            clientGlobalHandleGranted = false;
             defaultGlobalPathActive = false;
             defaultGlobalPathInfo = null;
             installedClientGlobalSkills.clear();
@@ -670,11 +690,17 @@ function updateProjectStatusBadge() {
         text.style.color = '#10b981';
         if (badge) badge.title = projectPath;
     } else {
-        if (clientGlobalDirHandle) {
+        if (clientGlobalDirHandle && clientGlobalHandleGranted) {
+            const count = installedClientGlobalSkills ? installedClientGlobalSkills.size : 0;
             dot.style.backgroundColor = '#10b981';
-            text.textContent = t('global.badge_connected', { sys: sysLabel }) || `🌐 Globalny (${sysLabel}): Połączono`;
+            text.textContent = (t('global.badge_connected', { sys: sysLabel }) || `🌐 Globalny (${sysLabel}): Połączono`) + ` (${count})`;
             text.style.color = '#10b981';
             if (badge) badge.title = t('global.badge_manage_hint') || 'Kliknij, aby zmienić lub rozłączyć folder globalny';
+        } else if (clientGlobalDirHandle && !clientGlobalHandleGranted) {
+            dot.style.backgroundColor = '#f59e0b';
+            text.textContent = `🔒 Globalny (${sysLabel}): Kliknij, aby odblokować`;
+            text.style.color = '#f59e0b';
+            if (badge) badge.title = `Po odświeżeniu strony przeglądarka wymaga potwierdzenia dostępu do folderu: ${clientGlobalDirHandle.name}. Kliknij, aby odblokować.`;
         } else if (defaultGlobalPathActive || localStorage.getItem('catalog_default_global_active_' + activeSystem) === 'true') {
             const count = (activeSystem === 'claude') ? (installedClaude ? installedClaude.size : 0) : (installedGemini ? installedGemini.size : 0);
             dot.style.backgroundColor = '#10b981';
@@ -788,8 +814,8 @@ function getSkillInstallStatus(s) {
     let isGlobalClaude = installedClaudeKeys.has(uniqueKey);
     let isProjClaude = installedClaudeProjectKeys.has(uniqueKey);
 
-    if (clientGlobalDirHandle) {
-        // W trybie globalnego Web FS klienta źródłem prawdy jest lokalny folder PC, a nie serwer zdalny
+    if (clientGlobalDirHandle && clientGlobalHandleGranted) {
+        // W trybie globalnego Web FS klienta (z aktywnym dostępem) źródłem prawdy jest lokalny folder PC
         if (activeSystem === 'gemini') isGlobalGemini = false;
         else isGlobalClaude = false;
 
@@ -1410,14 +1436,22 @@ async function init(forceSkillsReload = false) {
             }
             if (clientGlobalDirHandle) {
                 try {
-                    const perm = await clientGlobalDirHandle.queryPermission({ mode: 'readwrite' });
+                    let perm = await clientGlobalDirHandle.queryPermission({ mode: 'readwrite' });
+                    if (perm !== 'granted') {
+                        perm = await clientGlobalDirHandle.queryPermission({ mode: 'read' });
+                    }
                     if (perm === 'granted') {
+                        clientGlobalHandleGranted = true;
                         await scanClientGlobalSkills(clientGlobalDirHandle);
+                    } else {
+                        clientGlobalHandleGranted = false;
                     }
                 } catch (e) {
+                    clientGlobalHandleGranted = false;
                     console.warn("Nie można automatycznie odczytać uprawnień folderu globalnego:", e);
                 }
             } else {
+                clientGlobalHandleGranted = false;
                 const dismissed = localStorage.getItem('catalog_dismissed_global_onboarding');
                 if (!dismissed) {
                     setTimeout(() => openGlobalOnboardingModal(), 600);
@@ -1461,9 +1495,9 @@ async function init(forceSkillsReload = false) {
         installedClaudeProjectKeys = new Set(installedData.claude_project_keys || []);
         installedDetails = installedData.installed_details || {};
 
-        // Gdy aktywny jest lokalny globalny folder Web FS na PC klienta, to on jest źródłem prawdy
-        // dla zainstalowanych skilli globalnych aktywnego systemu (nie mieszamy ze stanem serwera zdalnego).
-        if (clientGlobalDirHandle) {
+        // Gdy aktywny jest lokalny globalny folder Web FS na PC klienta (z przyznanym uprawnieniem),
+        // to on jest źródłem prawdy dla zainstalowanych skilli globalnych aktywnego systemu.
+        if (clientGlobalDirHandle && clientGlobalHandleGranted) {
             const globalPrefix = activeSystem === 'claude' ? 'claude_global:' : 'gemini_global:';
             Object.keys(installedDetails).forEach(k => {
                 if (k.startsWith(globalPrefix)) delete installedDetails[k];
@@ -2714,12 +2748,23 @@ async function selectSystem(sys) {
             clientGlobalDirHandle = await FSStore.getGlobalHandle(sys);
             if (clientGlobalDirHandle) {
                 try {
-                    const perm = await clientGlobalDirHandle.queryPermission({ mode: 'readwrite' });
-                    if (perm === 'granted') {
-                        await scanClientGlobalSkills(clientGlobalDirHandle);
+                    let perm = await clientGlobalDirHandle.queryPermission({ mode: 'readwrite' });
+                    if (perm !== 'granted') {
+                        perm = await clientGlobalDirHandle.queryPermission({ mode: 'read' });
                     }
-                } catch (e) {}
+                    if (perm === 'granted') {
+                        clientGlobalHandleGranted = true;
+                        await scanClientGlobalSkills(clientGlobalDirHandle);
+                    } else {
+                        clientGlobalHandleGranted = false;
+                        installedClientGlobalSkills.clear();
+                        clientGlobalSkillOrigins = {};
+                    }
+                } catch (e) {
+                    clientGlobalHandleGranted = false;
+                }
             } else {
+                clientGlobalHandleGranted = false;
                 installedClientGlobalSkills.clear();
                 clientGlobalSkillOrigins = {};
             }

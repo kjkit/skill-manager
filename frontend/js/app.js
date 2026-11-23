@@ -627,6 +627,7 @@ async function handleGlobalBadgeClick() {
             const req = await clientGlobalDirHandle.requestPermission({ mode: 'readwrite' });
             if (req === 'granted') {
                 clientGlobalHandleGranted = true;
+                localStorage.removeItem('catalog_dismissed_global_onboarding');
                 await scanClientGlobalSkills(clientGlobalDirHandle);
                 await init();
                 updateProjectStatusBadge();
@@ -635,6 +636,12 @@ async function handleGlobalBadgeClick() {
         } catch (e) {
             console.warn("Nie udało się odnowić uprawnień do globalnego folderu:", e);
         }
+    }
+
+    // Jeśli użytkownik jest w trybie "Widok serwera" (bez uchwytu PC), kliknięcie badge'a od razu prosi o dostęp do folderu na komputerze
+    if (!clientGlobalDirHandle && localStorage.getItem('catalog_dismissed_global_onboarding') === 'true') {
+        await requestGlobalFolderAccess();
+        return;
     }
 
     if (!isConnected) {

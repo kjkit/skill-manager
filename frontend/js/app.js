@@ -729,6 +729,12 @@ function updateProjectStatusBadge() {
             text.textContent = t('global.badge_default_connected', { sys: sysLabel, count: count }) || `🌐 Globalny (${sysLabel}): Domyślny (${count})`;
             text.style.color = '#10b981';
             if (badge) badge.title = t('global.badge_manage_hint') || 'Kliknij, aby zmienić lub rozłączyć folder globalny';
+        } else if (localStorage.getItem('catalog_dismissed_global_onboarding') === 'true') {
+            const count = (activeSystem === 'claude') ? (installedClaude ? installedClaude.size : 0) : (installedGemini ? installedGemini.size : 0);
+            dot.style.backgroundColor = '#06b6d4';
+            text.textContent = `🖥️ Globalny (${sysLabel}): Widok serwera (${count})`;
+            text.style.color = '#06b6d4';
+            if (badge) badge.title = 'Aktywny widok serwera zdalnego. Kliknij, aby podpiąć lokalny folder skilli ze swojego PC.';
         } else {
             dot.style.backgroundColor = '#f59e0b';
             text.textContent = t('global.badge_not_connected', { sys: sysLabel }) || `⚠️ Globalny (${sysLabel}): Brak dostępu`;

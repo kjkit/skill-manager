@@ -12,6 +12,9 @@ from backend.repositories import (
     _update_sync_status,
     get_repo_last_commit,
     invalidate_repo_commit_cache,
+    refresh_repository_stars,
+    fetch_all_repositories_stars,
+    update_repository,
 )
 from backend.security_scanner import parse_snyk_agent_scan_output, run_snyk_scan
 from backend.skills import (
@@ -218,6 +221,58 @@ class TestAuditMediumFixes(unittest.TestCase):
             codes = {x["issue_code"] for x in findings}
             self.assertIn("SNYK-PI-01", codes)
             self.assertIn("SEC-W002", codes)
+
+    # ------------------------------------------------------------------
+    # REQ-REPO-STARS-01: Refresh GitHub stars on update_repository & fetch_all
+    # ------------------------------------------------------------------
+    def test_refresh_repository_stars_updates_cache_and_handles_none(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            stars_file = os.path.join(tmpdir, "stars_cache.json")
+            with patch("backend.repositories.STARS_CACHE_PATH", stars_file), \
+                 patch("backend.repositories.get_github_repo_stars", return_value=4321):
+                res = refresh_repository_stars("https://github.com/owner/repo.git", force=True)
+                self.assertEqual(res, 4321)
+                with open(stars_file, "r", encoding="utf-8") as f:
+                    data = json.load(f)
+                self.assertEqual(data["owner/repo"]["stars"], 4321)
+
+            with patch("backend.repositories.STARS_CACHE_PATH", stars_file), \
+                 patch("backend.repositories.get_github_repo_stars", return_value=None):
+                res_none = refresh_repository_stars("https://github.com/owner/repo.git", force=True)
+                self.assertIsNone(res_none)
+                with open(stars_file, "r", encoding="utf-8") as f:
+                    data = json.load(f)
+                self.assertEqual(data["owner/repo"]["stars"], 4321)
+
+    def test_fetch_all_repositories_stars_invalidates_skills_cache(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            stars_file = os.path.join(tmpdir, "stars_cache.json")
+            fake_repos = [{"name": "demo", "url": "https://github.com/acme/demo.git"}]
+            with patch("backend.repositories.STARS_CACHE_PATH", stars_file), \
+                 patch("backend.repositories.get_repositories", return_value=fake_repos), \
+                 patch("backend.repositories.get_github_repo_stars", return_value=999), \
+                 patch("backend.skills.invalidate_skills_cache") as mock_inv:
+                fetch_all_repositories_stars(force=True)
+                mock_inv.assert_called_once()
+
+    def test_update_repository_refreshes_stars_and_invalidates_cache(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            repo_dir = os.path.join(tmpdir, "demo-repo")
+            os.makedirs(repo_dir, exist_ok=True)
+            fake_repos = [{"name": "demo-repo", "url": "https://github.com/acme/demo-repo.git", "path": repo_dir}]
+            with patch("backend.repositories.get_repositories", return_value=fake_repos), \
+                 patch("backend.repositories.resolve_repo_path", return_value=repo_dir), \
+                 patch("backend.repositories.is_git_available", return_value=False), \
+                 patch("backend.repositories.get_remote_github_commit_sha", return_value=("abc1234", "main")), \
+                 patch("backend.repositories.download_and_extract_github_zip"), \
+                 patch("backend.repositories.refresh_repository_stars") as mock_refresh_stars, \
+                 patch("backend.skills.rebuild_repo_index"), \
+                 patch("backend.skills.invalidate_skills_cache") as mock_inv, \
+                 patch("backend.repositories.threading.Thread"):
+                msg = update_repository("demo-repo")
+                self.assertIn("demo-repo", msg)
+                mock_refresh_stars.assert_called_once_with("https://github.com/acme/demo-repo.git", force=True)
+                mock_inv.assert_called_once()
 
 
 if __name__ == "__main__":

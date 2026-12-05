@@ -227,9 +227,28 @@
         return deduplicated;
     }
 
+    function sortSearchResults(items, repoStarsMap = {}) {
+        if (!Array.isArray(items)) return [];
+        const getStars = (s) => {
+            if (s && s.repo_stars !== undefined && s.repo_stars !== null) {
+                const n = Number(s.repo_stars);
+                if (!Number.isNaN(n)) return n;
+            }
+            return (s && repoStarsMap && Number(repoStarsMap[s.repo_name])) || 0;
+        };
+        return [...items].sort((a, b) => {
+            const starDiff = getStars(b) - getStars(a);
+            if (starDiff !== 0) return starDiff;
+            const scoreDiff = (b._searchScore || 0) - (a._searchScore || 0);
+            if (scoreDiff !== 0) return scoreDiff;
+            return String(a.name || '').localeCompare(String(b.name || ''));
+        });
+    }
+
     return {
         calculateSearchRelevance,
         computeInstalledSkillOrigins,
-        resolveDeduplicatedSkills
+        resolveDeduplicatedSkills,
+        sortSearchResults
     };
 }));

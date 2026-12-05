@@ -1,5 +1,5 @@
 const assert = require('assert');
-const { calculateSearchRelevance } = require('../frontend/js/modules/catalog_utils.js');
+const { calculateSearchRelevance, sortSearchResults } = require('../frontend/js/modules/catalog_utils.js');
 
 // --- TEST SUITE ---
 const mockSkills = [
@@ -82,6 +82,20 @@ function test() {
     assert.strictEqual(scoreExact > scorePrefix, true, `Dokładne (${scoreExact}) powinno być wyżej niż prefiks (${scorePrefix})`);
     assert.strictEqual(scorePrefix > scoreDesc, true, `Prefiks (${scorePrefix}) powinien być wyżej niż opis (${scoreDesc})`);
     console.log(`✔ Test 5 passed: Poprawny ranking trafności (Dokładny: ${scoreExact.toFixed(1)}, Prefiks: ${scorePrefix.toFixed(1)}, Opis: ${scoreDesc.toFixed(1)}).`);
+
+    // Test 6: Sortowanie wyników wyszukiwania od najwyższych gwiazdek GitHuba (REQ-CAT-SORT-01)
+    const searchHits = [
+        { name: 'alpha-skill', repo_name: 'small-repo', repo_stars: 120, _searchScore: 1000 },
+        { name: 'beta-skill', repo_name: 'mega-repo', repo_stars: 15000, _searchScore: 200 },
+        { name: 'gamma-skill', repo_name: 'mega-repo', repo_stars: 15000, _searchScore: 500 },
+        { name: 'delta-skill', repo_name: 'map-repo', _searchScore: 50 }
+    ];
+    const sorted = sortSearchResults(searchHits, { 'map-repo': 3000 });
+    assert.strictEqual(sorted[0].name, 'gamma-skill', 'Najwyższe gwiazdki + wyższy _searchScore na 1. miejscu');
+    assert.strictEqual(sorted[1].name, 'beta-skill', 'Najwyższe gwiazdki + niższy _searchScore na 2. miejscu');
+    assert.strictEqual(sorted[2].name, 'delta-skill', 'Gwiazdki z repoStarsMap (3000) na 3. miejscu');
+    assert.strictEqual(sorted[3].name, 'alpha-skill', 'Najniższe gwiazdki (120) na końcu mimo wyższego _searchScore');
+    console.log("✔ Test 6 passed: Sortowanie wyników wyszukiwania malejąco po gwiazdkach GitHuba (REQ-CAT-SORT-01).");
 
     console.log("\n=================================");
     console.log("WSZYSTKIE TESTY PRZESZŁY POMYŚLNIE!");

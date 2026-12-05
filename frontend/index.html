@@ -28,7 +28,7 @@ Analiza Architektury Interfejsu Użytkownika (UI Layer Decomposition):
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700;800&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="/static/css/styles.css?v=6">
+    <link rel="stylesheet" href="/static/css/styles.css?v=7">
     <link rel="icon" type="image/png" href="/static/assets/icon-192.png">
 </head>
 <body>
@@ -122,7 +122,7 @@ Analiza Architektury Interfejsu Użytkownika (UI Layer Decomposition):
             </div>
 
             <div class="status-tabs" id="status-tabs-container" role="tablist" aria-label="Filtry statusu instalacji skilli">
-                <span class="filter-label" data-i18n="status.all">Status:</span>
+                <span class="filter-label" data-i18n="status.label">Status:</span>
                 <button class="status-btn active" role="tab" aria-selected="true" data-status="all">Wszystkie</button>
                 <button class="status-btn" role="tab" aria-selected="false" data-status="installed">
                     <span class="dot green" aria-hidden="true"></span>Zainstalowane
@@ -430,12 +430,12 @@ Analiza Architektury Interfejsu Użytkownika (UI Layer Decomposition):
                 <div id="profiles-list" class="profiles-grid">
                     <!-- Loaded dynamically -->
                 </div>
-                <hr style="border: none; border-top: 1px solid rgba(139, 92, 246, 0.2); margin: 20px 0;">
+                <hr style="border: none; border-top: 1px solid rgba(16, 185, 129, 0.2); margin: 20px 0;">
                 <div class="save-profile-box">
                     <h3 style="font-size: 0.95rem; margin-bottom: 8px; color: #f8fafc;" data-i18n="modal.profiles.save_box_title">💾 Zapisz aktualnie zainstalowane skille jako nowy profil</h3>
                     <div style="display: flex; gap: 10px; flex-wrap: wrap;">
-                        <input type="text" id="new-profile-name" data-i18n-placeholder="modal.profiles.name_placeholder" placeholder="Nazwa profilu (np. Mój E-Commerce Stack)" style="flex: 1; min-width: 200px; padding: 8px 12px; background: rgba(0,0,0,0.4); border: 1px solid rgba(139,92,246,0.3); border-radius: 8px; color: #fff;">
-                        <input type="text" id="new-profile-desc" data-i18n-placeholder="modal.profiles.desc_placeholder" placeholder="Krótki opis zestawu narzędzi..." style="flex: 2; min-width: 250px; padding: 8px 12px; background: rgba(0,0,0,0.4); border: 1px solid rgba(139,92,246,0.3); border-radius: 8px; color: #fff;">
+                        <input type="text" id="new-profile-name" data-i18n-placeholder="modal.profiles.name_placeholder" placeholder="Nazwa profilu (np. Mój E-Commerce Stack)" style="flex: 1; min-width: 200px; padding: 8px 12px; background: rgba(0,0,0,0.4); border: 1px solid rgba(16,185,129,0.3); border-radius: 8px; color: #fff;">
+                        <input type="text" id="new-profile-desc" data-i18n-placeholder="modal.profiles.desc_placeholder" placeholder="Krótki opis zestawu narzędzi..." style="flex: 2; min-width: 250px; padding: 8px 12px; background: rgba(0,0,0,0.4); border: 1px solid rgba(16,185,129,0.3); border-radius: 8px; color: #fff;">
                         <button class="action-btn" onclick="saveCurrentSkillsAsProfile()" style="background: var(--primary-gradient); color: #fff; padding: 8px 16px; border: none; border-radius: 8px; font-weight: 600; cursor: pointer;" data-i18n="modal.profiles.save_btn">
                             Zapisz profil
                         </button>
@@ -460,11 +460,11 @@ Analiza Architektury Interfejsu Użytkownika (UI Layer Decomposition):
                     <div style="display: flex; gap: 12px;">
                         <div style="flex: 1;">
                             <label style="font-size: 0.8rem; color: var(--text-muted); display: block; margin-bottom: 4px;" data-i18n="modal.crafter.name_label">Nazwa skilla (identyfikator):</label>
-                            <input type="text" id="crafter-skill-name" data-i18n-placeholder="modal.crafter.name_placeholder" placeholder="np. custom-code-auditor" style="width: 100%; padding: 8px 12px; background: rgba(0,0,0,0.4); border: 1px solid rgba(139,92,246,0.3); border-radius: 8px; color: #fff; font-family: var(--font-mono);">
+                            <input type="text" id="crafter-skill-name" data-i18n-placeholder="modal.crafter.name_placeholder" placeholder="np. custom-code-auditor" style="width: 100%; padding: 8px 12px; background: rgba(0,0,0,0.4); border: 1px solid rgba(16,185,129,0.3); border-radius: 8px; color: #fff; font-family: var(--font-mono);">
                         </div>
                         <div style="flex: 1;">
                             <label style="font-size: 0.8rem; color: var(--text-muted); display: block; margin-bottom: 4px;" data-i18n="modal.crafter.category_label">Kategoria główna:</label>
-                            <select id="crafter-skill-category" style="width: 100%; padding: 8px 12px; background: rgba(18,14,33,0.9); border: 1px solid rgba(139,92,246,0.3); border-radius: 8px; color: #fff;">
+                            <select id="crafter-skill-category" style="width: 100%; padding: 8px 12px; background: var(--bg-surface-elevated); border: 1px solid rgba(16,185,129,0.3); border-radius: 8px; color: #fff;">
                                 <option value="Programowanie">Programowanie & Kod</option>
                                 <option value="Web & Frontend">Web & Frontend</option>
                                 <option value="AI & Agentowe">AI & Agentowe</option>
@@ -476,15 +476,15 @@ Analiza Architektury Interfejsu Użytkownika (UI Layer Decomposition):
                     </div>
                     <div>
                         <label style="font-size: 0.8rem; color: var(--text-muted); display: block; margin-bottom: 4px;" data-i18n="modal.crafter.desc_label">Krótki opis (YAML Frontmatter description):</label>
-                        <input type="text" id="crafter-skill-desc" data-i18n-placeholder="modal.crafter.desc_placeholder" placeholder="Jednoliniowy opis działania umiejętności..." style="width: 100%; padding: 8px 12px; background: rgba(0,0,0,0.4); border: 1px solid rgba(139,92,246,0.3); border-radius: 8px; color: #fff;">
+                        <input type="text" id="crafter-skill-desc" data-i18n-placeholder="modal.crafter.desc_placeholder" placeholder="Jednoliniowy opis działania umiejętności..." style="width: 100%; padding: 8px 12px; background: rgba(0,0,0,0.4); border: 1px solid rgba(16,185,129,0.3); border-radius: 8px; color: #fff;">
                     </div>
                     <div>
                         <label style="font-size: 0.8rem; color: var(--text-muted); display: block; margin-bottom: 4px;" data-i18n="modal.crafter.triggers_label">Kiedy używać (Triggery / Słowa kluczowe):</label>
-                        <input type="text" id="crafter-skill-triggers" data-i18n-placeholder="modal.crafter.triggers_placeholder" placeholder="np. Użyj tego skilla, gdy użytkownik pyta o..." style="width: 100%; padding: 8px 12px; background: rgba(0,0,0,0.4); border: 1px solid rgba(139,92,246,0.3); border-radius: 8px; color: #fff;">
+                        <input type="text" id="crafter-skill-triggers" data-i18n-placeholder="modal.crafter.triggers_placeholder" placeholder="np. Użyj tego skilla, gdy użytkownik pyta o..." style="width: 100%; padding: 8px 12px; background: rgba(0,0,0,0.4); border: 1px solid rgba(16,185,129,0.3); border-radius: 8px; color: #fff;">
                     </div>
                     <div>
                         <label style="font-size: 0.8rem; color: var(--text-muted); display: block; margin-bottom: 4px;" data-i18n="modal.crafter.instructions_label">Treść instrukcji Markdown (Reguły, kroki, przykłady):</label>
-                        <textarea id="crafter-skill-instructions" rows="8" placeholder="# Procedura działania&#10;1. Krok pierwszy...&#10;2. Krok drugi..." style="width: 100%; padding: 10px 12px; background: rgba(0,0,0,0.5); border: 1px solid rgba(139,92,246,0.3); border-radius: 8px; color: #fff; font-family: var(--font-mono); font-size: 0.85rem; resize: vertical;"></textarea>
+                        <textarea id="crafter-skill-instructions" rows="8" placeholder="# Procedura działania&#10;1. Krok pierwszy...&#10;2. Krok drugi..." style="width: 100%; padding: 10px 12px; background: rgba(0,0,0,0.5); border: 1px solid rgba(16,185,129,0.3); border-radius: 8px; color: #fff; font-family: var(--font-mono); font-size: 0.85rem; resize: vertical;"></textarea>
                     </div>
                     <div style="display: flex; justify-content: space-between; align-items: center; margin-top: 8px;">
                         <span id="crafter-context-hint" style="font-size: 0.8rem; color: var(--text-muted);">Lokalizacja: Instalacja w aktywnym projekcie</span>
@@ -557,7 +557,7 @@ Analiza Architektury Interfejsu Użytkownika (UI Layer Decomposition):
                             ← Wstecz
                         </button>
                         <div style="display: flex; gap: 8px; align-items: center; flex-wrap: wrap;">
-                            <button type="button" id="btn-select-other-global-folder" onclick="requestGlobalFolderAccess(true)" class="action-btn" style="background: rgba(139, 92, 246, 0.18); border: 1px solid rgba(139, 92, 246, 0.4); color: #c4b5fd; padding: 10px 16px; border-radius: 8px; font-weight: 600; cursor: pointer;">
+                            <button type="button" id="btn-select-other-global-folder" onclick="requestGlobalFolderAccess(true)" class="action-btn" style="background: rgba(6, 182, 212, 0.14); border: 1px solid rgba(6, 182, 212, 0.4); color: #67e8f9; padding: 10px 16px; border-radius: 8px; font-weight: 600; cursor: pointer;">
                                 📂 Wybierz inną ścieżkę globalną
                             </button>
                             <button type="button" id="btn-confirm-default-global-path" onclick="confirmDefaultGlobalPathWithPermission()" class="action-btn" style="background: var(--primary-gradient); color: #fff; padding: 10px 18px; border: none; border-radius: 8px; font-weight: 600; cursor: pointer;">
@@ -581,9 +581,9 @@ Analiza Architektury Interfejsu Użytkownika (UI Layer Decomposition):
                 <button class="modal-close" onclick="closeGuardrailsModal()" aria-label="Zamknij okno">&times;</button>
             </div>
             <div class="modal-body" style="padding: 20px;">
-                <div class="guardrails-context-banner" style="background: rgba(139,92,246,0.1); border: 1px solid rgba(139,92,246,0.25); border-radius: 10px; padding: 10px 14px; margin-bottom: 16px; font-size: 0.85rem;">
+                <div class="guardrails-context-banner" style="background: rgba(16, 185, 129, 0.08); border: 1px solid rgba(16, 185, 129, 0.25); border-radius: 10px; padding: 10px 14px; margin-bottom: 16px; font-size: 0.85rem;">
                     <span data-i18n="modal.guard.context_label">Kontekst reguł: </span>
-                    <strong id="guardrails-context-name" style="color: #a78bfa;">Globalny (środowisko użytkownika)</strong>
+                    <strong id="guardrails-context-name" style="color: #34d399;">Globalny (środowisko użytkownika)</strong>
                 </div>
                 <div id="guardrails-list" class="guardrails-list" style="display: flex; flex-direction: column; gap: 12px;">
                     <!-- Loaded dynamically -->
@@ -608,7 +608,7 @@ Analiza Architektury Interfejsu Użytkownika (UI Layer Decomposition):
 
     <script src="/static/js/i18n.js?v=3"></script>
     <script src="/static/js/modules/fs_store.js?v=3"></script>
-    <script src="/static/js/modules/catalog_utils.js?v=1"></script>
-    <script src="/static/js/app.js?v=31" defer></script>
+    <script src="/static/js/modules/catalog_utils.js?v=2"></script>
+    <script src="/static/js/app.js?v=32" defer></script>
 </body>
 </html>

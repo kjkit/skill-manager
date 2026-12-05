@@ -1118,6 +1118,84 @@ function showCustomConfirm(title, message, okLabel = null, cancelLabel = null) {
     });
 }
 
+function showScopeChoiceDialog(title, message, projectLabel, globalLabel, cancelLabel = null) {
+    const resolvedCancel = cancelLabel || (typeof t === 'function' ? t('dialog.cancel') : 'Anuluj');
+    return new Promise((resolve) => {
+        const modal = document.getElementById('custom-dialog-modal');
+        const titleEl = document.getElementById('custom-dialog-title');
+        const msgEl = document.getElementById('custom-dialog-message');
+        const okBtn = document.getElementById('custom-dialog-ok');
+        const cancelBtn = document.getElementById('custom-dialog-cancel');
+        const footerEl = okBtn ? okBtn.parentElement : null;
+        const iconEl = modal ? modal.querySelector('.custom-dialog-icon') : null;
+
+        if (!modal || !okBtn || !cancelBtn || !footerEl) {
+            resolve(null);
+            return;
+        }
+
+        if (iconEl) iconEl.textContent = '🧭';
+        if (titleEl) titleEl.textContent = title;
+        if (msgEl) msgEl.textContent = message;
+
+        const defaultOk = okBtn.textContent;
+        const defaultCancel = cancelBtn.textContent;
+
+        okBtn.textContent = projectLabel;
+        okBtn.style.display = 'inline-flex';
+        cancelBtn.textContent = globalLabel;
+        cancelBtn.style.display = 'inline-flex';
+
+        const abortBtn = document.createElement('button');
+        abortBtn.type = 'button';
+        abortBtn.className = 'folder-cancel-btn';
+        abortBtn.textContent = resolvedCancel;
+        abortBtn.style.padding = '9px 16px';
+        footerEl.appendChild(abortBtn);
+
+        modal.classList.add('active');
+        updateBodyScrollLock();
+
+        const cleanup = () => {
+            okBtn.removeEventListener('click', handleProject);
+            cancelBtn.removeEventListener('click', handleGlobal);
+            abortBtn.removeEventListener('click', handleAbort);
+            modal.removeEventListener('click', handleBackdrop);
+            document.removeEventListener('keydown', handleKey);
+            if (abortBtn.parentElement) abortBtn.parentElement.removeChild(abortBtn);
+            okBtn.textContent = defaultOk;
+            cancelBtn.textContent = defaultCancel;
+        };
+
+        const finish = (choice) => {
+            modal.classList.remove('active');
+            updateBodyScrollLock();
+            cleanup();
+            resolve(choice);
+        };
+
+        const handleProject = () => finish('project');
+        const handleGlobal = () => finish('global');
+        const handleAbort = () => finish(null);
+        const handleBackdrop = (e) => {
+            if (e.target === modal) finish(null);
+        };
+        const handleKey = (e) => {
+            if (e.key === 'Escape') {
+                e.preventDefault();
+                finish(null);
+            }
+        };
+
+        okBtn.addEventListener('click', handleProject);
+        cancelBtn.addEventListener('click', handleGlobal);
+        abortBtn.addEventListener('click', handleAbort);
+        modal.addEventListener('click', handleBackdrop);
+        document.addEventListener('keydown', handleKey);
+        okBtn.focus();
+    });
+}
+
 function showCustomPrompt(title, message, defaultValue = '') {
     return new Promise((resolve) => {
         const modal = document.getElementById('custom-dialog-modal');
@@ -1800,38 +1878,57 @@ function getDeduplicatedCatalog(repoFilter = 'all') {
 
 function renderStats() {
     const catalogSkills = getDeduplicatedCatalog('all');
-    const allGroups = {};
+    let installedCount = 0;
+    let updatesCount = 0;
+    let alertsCount = 0;
+
     catalogSkills.forEach(s => {
-        (s.groups || []).forEach(g => {
-            allGroups[g] = (allGroups[g] || 0) + 1;
-        });
+        const { isInstalled } = getSkillInstallStatus(s);
+        if (isInstalled) {
+            installedCount++;
+            const uniqueKey = `${s.repo_name}:${s.path}`;
+            const meta = installedMeta[uniqueKey] || {};
+            if (meta.version && meta.version !== s.version) {
+                updatesCount++;
+            }
+        }
+        if (s.security_status === 'vulnerable' || s.risk_level === 'high_risk') {
+            alertsCount++;
+        }
     });
 
-    statsContainer.innerHTML = `
-        <div class="stat-card">
-            <div class="stat-val" data-target="${catalogSkills.length}">${hasStatsAnimated ? catalogSkills.length : 0}</div>
-            <div class="stat-lbl">${t('stats.all')}</div>
-        </div>
-    `;
+    const isEn = typeof getCurrentLanguage === 'function' && getCurrentLanguage() === 'en';
+    const kpis = [
+        { status: 'all', val: catalogSkills.length, label: t('stats.all'), cls: '' },
+        { status: 'installed', val: installedCount, label: t('status.installed'), cls: 'kpi-emerald' },
+        { status: 'to-update', val: updatesCount, label: t('status.to_update'), cls: 'kpi-amber' },
+        { status: 'vulnerable', val: alertsCount, label: isEn ? 'SecOps Alerts' : 'Alerty SecOps', cls: alertsCount > 0 ? 'kpi-crimson' : '' }
+    ];
 
-    // Sort categories by count descending, then alphabetically
-    const sortedGroups = Object.entries(allGroups).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
-    sortedGroups.forEach(([name, val]) => {
-        statsContainer.innerHTML += `
-            <div class="stat-card">
-                <div class="stat-val" data-target="${val}">${hasStatsAnimated ? val : 0}</div>
-                <div class="stat-lbl">${escapeHtml(tCategory(name))}</div>
-            </div>
-        `;
-    });
+    statsContainer.innerHTML = kpis.map(k => `
+        <button type="button" class="stat-card stat-kpi-btn ${k.cls} ${currentStatusFilter === k.status ? 'kpi-active' : ''}" data-kpi-status="${k.status}" onclick="selectStatusKpi('${k.status}')">
+            <div class="stat-val" data-target="${k.val}">${hasStatsAnimated ? k.val : 0}</div>
+            <div class="stat-lbl">${escapeHtml(k.label)}</div>
+        </button>
+    `).join('');
 
     if (!hasStatsAnimated) {
         hasStatsAnimated = true;
         statsContainer.querySelectorAll('.stat-val').forEach(el => {
             const tgt = parseInt(el.getAttribute('data-target') || '0', 10);
-            animateCounter(el, tgt, 700);
+            animateCounter(el, tgt, 500);
         });
     }
+}
+
+function selectStatusKpi(statusKey) {
+    currentStatusFilter = statusKey;
+    localStorage.setItem('catalog_currentStatusFilter', statusKey);
+    document.querySelectorAll('#status-tabs-container .status-btn').forEach(btn => {
+        btn.classList.toggle('active', btn.getAttribute('data-status') === statusKey);
+    });
+    renderStats();
+    filterSkills();
 }
 
 // Render filter tabs dynamically
@@ -2471,12 +2568,12 @@ function filterSkills() {
         }
     });
 
-    // Sortowanie malejąco wg punktacji trafności, gdy użytkownik wpisał frazę
-    if (searchTokens.length > 0) {
-        currentFilteredSkills.sort((a, b) => (b._searchScore || 0) - (a._searchScore || 0));
+    // Sortowanie malejąco od najwyższych gwiazdek GitHuba (następnie trafność i nazwa), gdy wpisano frazę
+    if (searchTokens.length > 0 && window.CatalogUtils && window.CatalogUtils.sortSearchResults) {
+        currentFilteredSkills = window.CatalogUtils.sortSearchResults(currentFilteredSkills, repoStarsMap);
     }
 
-    counterBadge.textContent = `${currentFilteredSkills.length} / ${skills.length}`;
+    counterBadge.textContent = `${currentFilteredSkills.length} / ${activeSkillsList.length}`;
 
     document.querySelectorAll('.filter-btn').forEach(btn => {
         const filter = btn.getAttribute('data-filter');
@@ -2538,13 +2635,17 @@ async function handleSkillAction(name, path, repo_name, btn, action, targetLocat
         } else if (targetLocation === 'global') {
             targetProjPath = null;
         } else if (isGlobal && isProj && projectPath) {
-            const choice = await showCustomConfirm(
+            const choice = await showScopeChoiceDialog(
                 t('dialog.uninstall_loc_title'),
                 t('dialog.uninstall_loc_msg', { name }),
                 t('dialog.from_project'),
                 t('dialog.from_global')
             );
-            if (choice) {
+            if (choice === null) {
+                btn.disabled = false;
+                return;
+            }
+            if (choice === 'project') {
                 targetProjPath = projectPath;
             }
         } else if (isProj && projectPath) {
@@ -2573,7 +2674,7 @@ async function handleSkillAction(name, path, repo_name, btn, action, targetLocat
                 await uninstallSkillFromClientGlobal(clientGlobalDirHandle, name, activeSystem);
                 delete installedDetails[`${activeSystem}_global:${name}`];
                 refreshCatalogUINow();
-                await showCustomAlert(t('dialog.success_title'), t('toast.skill_uninstalled', { name }), 'success');
+                showToast(t('toast.skill_uninstalled', { name }), 'success');
                 await init();
             } catch (err) {
                 btn.className = 'action-btn error';
@@ -2590,7 +2691,7 @@ async function handleSkillAction(name, path, repo_name, btn, action, targetLocat
                 await uninstallSkillFromClientProject(clientProjectDirHandle, name, activeSystem);
                 delete installedDetails[`${activeSystem}_project:${name}`];
                 refreshCatalogUINow();
-                await showCustomAlert(t('dialog.success_title'), t('toast.skill_uninstalled', { name }), 'success');
+                showToast(t('toast.skill_uninstalled', { name }), 'success');
                 await init();
             } catch (err) {
                 btn.className = 'action-btn error';
@@ -2633,7 +2734,7 @@ async function handleSkillAction(name, path, repo_name, btn, action, targetLocat
                     delete installedDetails[`${activeSystem}_global:${name}`];
                 }
                 refreshCatalogUINow();
-                await showCustomAlert(t('dialog.success_title'), t('toast.skill_uninstalled', { name }), 'success');
+                showToast(t('toast.skill_uninstalled', { name }), 'success');
                 await init();
             } else {
                 throw new Error(data.detail || "Error");
@@ -2671,26 +2772,31 @@ async function handleSkillAction(name, path, repo_name, btn, action, targetLocat
             targetProjPath = null;
         } else if (projectPath) {
             const folderName = projectPath.split(/[\\/]/).pop();
-            const choice = await showCustomConfirm(
+            const choice = await showScopeChoiceDialog(
                 t('dialog.install_loc_title'),
                 t('dialog.install_loc_msg', { name, folder: folderName }),
                 t('dialog.in_project'),
                 t('dialog.globally')
             );
-            if (choice) {
+            if (choice === null) {
+                btn.disabled = false;
+                return;
+            }
+            if (choice === 'project') {
                 targetProjPath = projectPath;
             }
         }
 
-        btn.textContent = btn.classList.contains('update-btn') ? t('card.updating') : t('card.installing');
+        const wasUpdate = btn.classList.contains('update-btn');
+        btn.textContent = wasUpdate ? t('card.updating') : t('card.installing');
         if (!targetProjPath && clientGlobalDirHandle) {
             try {
                 await installSkillToClientGlobal(clientGlobalDirHandle, name, path, repo_name, activeSystem);
                 btn.className = 'action-btn success';
-                btn.textContent = btn.classList.contains('update-btn') ? t('card.updated') : t('card.installed');
-                init();
+                btn.textContent = wasUpdate ? t('card.updated') : t('card.installed');
                 const locStr = `Globalny PC (${clientGlobalDirHandle.name})`;
-                await showCustomAlert(t('dialog.success_title'), t('toast.skill_installed', { name, location: locStr }), 'success');
+                showToast(t('toast.skill_installed', { name, location: locStr }), 'success');
+                await init();
             } catch (err) {
                 btn.className = 'action-btn error';
                 btn.textContent = t('card.error');
@@ -2705,10 +2811,10 @@ async function handleSkillAction(name, path, repo_name, btn, action, targetLocat
             try {
                 await installSkillToClientProject(clientProjectDirHandle, name, path, repo_name, activeSystem);
                 btn.className = 'action-btn success';
-                btn.textContent = btn.classList.contains('update-btn') ? t('card.updated') : t('card.installed');
-                init();
+                btn.textContent = wasUpdate ? t('card.updated') : t('card.installed');
                 const locStr = `Mój PC (${clientProjectDirHandle.name})`;
-                await showCustomAlert(t('dialog.success_title'), t('toast.skill_installed', { name, location: locStr }), 'success');
+                showToast(t('toast.skill_installed', { name, location: locStr }), 'success');
+                await init();
             } catch (err) {
                 btn.className = 'action-btn error';
                 btn.textContent = t('card.error');
@@ -2742,11 +2848,11 @@ async function handleSkillAction(name, path, repo_name, btn, action, targetLocat
                     }
                 }
                 btn.className = 'action-btn success';
-                btn.textContent = btn.classList.contains('update-btn') ? t('card.updated') : t('card.installed');
+                btn.textContent = wasUpdate ? t('card.updated') : t('card.installed');
                 
-                init();
                 const locStr = targetProjPath ? t('modal.profiles.loc_project') : t('modal.profiles.loc_global');
-                await showCustomAlert(t('dialog.success_title'), t('toast.skill_installed', { name, location: locStr }), 'success');
+                showToast(t('toast.skill_installed', { name, location: locStr }), 'success');
+                await init();
             } else {
                 throw new Error(data.detail || `Błąd instalacji (HTTP ${res.status})`);
             }
@@ -2757,7 +2863,7 @@ async function handleSkillAction(name, path, repo_name, btn, action, targetLocat
             if (friendlyMsg === 'Failed to fetch' || err.name === 'TypeError') {
                 const isHttps = window.location.protocol === 'https:';
                 friendlyMsg = isHttps
-                    ? 'Błąd połączenia z serwerem (Failed to fetch). Upewnij się, że serwer na Raspberry Pi działa (systemctl status skill-manager).'
+                    ? `Błąd połączenia z serwerem (Failed to fetch). Upewnij się, że proces serwera backendowego działa i odpowiada pod adresem ${window.location.origin}.`
                     : 'Błąd połączenia z serwerem (Failed to fetch). Serwer może wymagać protokołu HTTPS (https://' + window.location.host + ') lub proces serwera nie jest uruchomiony.';
             }
             await showCustomAlert(t('dialog.error_title'), friendlyMsg, 'error');
@@ -3029,7 +3135,8 @@ async function updateRepository(name, btn) {
                 btn.disabled = false;
                 btn.style.background = '';
             }, 2000);
-            init(true);
+            await loadRepositories();
+            await init(true);
             startScanPolling();
         } else {
             const errPrefix = (typeof getCurrentLanguage === 'function' && getCurrentLanguage() === 'en') ? 'Repository update error: ' : 'Błąd aktualizacji repozytorium: ';
@@ -3168,8 +3275,8 @@ async function updateAllRepositories(btn) {
         btn.innerHTML = `✅ ${(isEn ? 'Updated' : 'Zaktualizowano')} (${updatedCount}/${repos.length})!`;
         btn.style.background = 'rgba(16, 185, 129, 0.3)';
         
-        loadRepositories();
-        init();
+        await loadRepositories();
+        await init(true);
         startScanPolling();
 
         setTimeout(() => {
@@ -3893,8 +4000,11 @@ document.addEventListener('keydown', (e) => {
         const profModal = document.getElementById('profiles-modal');
         const craftModal = document.getElementById('skill-crafter-modal');
         const guardModal = document.getElementById('guardrails-modal');
+        const scopeModal = document.getElementById('global-folder-onboarding-modal');
 
-        if (profModal && profModal.classList.contains('active')) {
+        if (scopeModal && scopeModal.classList.contains('active')) {
+            closeGlobalOnboardingModal(false);
+        } else if (profModal && profModal.classList.contains('active')) {
             closeProfilesModal();
         } else if (craftModal && craftModal.classList.contains('active')) {
             closeSkillCrafterModal();

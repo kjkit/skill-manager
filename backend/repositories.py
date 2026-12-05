@@ -22,13 +22,19 @@ from backend.config import (
 logger = logging.getLogger(__name__)
 
 _REPOS_LOCK = threading.RLock()
+_STARS_CACHE_LOCK = threading.Lock()
+
 
 def get_github_repo_stars(owner: str, repo: str) -> Optional[int]:
-    """Pobiera liczbę gwiazdek repozytorium z GitHub API z obsługą Rate Limit."""
+    """Pobiera liczbę gwiazdek repozytorium z GitHub API z obsługą Rate Limit i opcjonalnego GITHUB_TOKEN."""
     if not owner or not repo:
         return None
     api_url = f"https://api.github.com/repos/{owner}/{repo}"
-    req = urllib.request.Request(api_url, headers={"User-Agent": "AgentsSkillsManager"})
+    headers = {"User-Agent": "AgentsSkillsManager"}
+    token = os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN")
+    if token:
+        headers["Authorization"] = f"Bearer {token.strip()}"
+    req = urllib.request.Request(api_url, headers=headers)
     try:
         with urllib.request.urlopen(req, timeout=10) as resp:
             if resp.status == 200:
@@ -61,7 +67,8 @@ def get_cached_stars_for_repo(url: str) -> int:
     if not owner or not repo_name:
         return 0
     key = f"{owner}/{repo_name}".lower()
-    cache = load_stars_cache()
+    with _STARS_CACHE_LOCK:
+        cache = load_stars_cache()
     item = cache.get(key)
     if item and isinstance(item, dict):
         return item.get("stars", 0)
@@ -69,10 +76,42 @@ def get_cached_stars_for_repo(url: str) -> int:
         return item
     return 0
 
-def fetch_all_repositories_stars():
-    """Pobiera w tle i aktualizuje gwiazdki dla wszystkich repozytoriów."""
+
+def refresh_repository_stars(url: str, force: bool = True) -> Optional[int]:
+    """Odświeża liczbę gwiazdek GitHub dla pojedynczego repozytorium i zapisuje atomowo do stars_cache.json (REQ-REPO-STARS-01)."""
+    owner, repo_name = parse_github_repo_info(url)
+    if not owner or not repo_name:
+        return None
+    key = f"{owner}/{repo_name}".lower()
+    now_ts = datetime.datetime.now().timestamp()
+
+    if not force:
+        with _STARS_CACHE_LOCK:
+            cache = load_stars_cache()
+        cached = cache.get(key)
+        if cached and isinstance(cached, dict):
+            last_ts = cached.get("updated_ts", 0)
+            if now_ts - last_ts < 43200 and cached.get("stars") is not None:
+                return cached.get("stars")
+
+    stars = get_github_repo_stars(owner, repo_name)
+    if stars is not None:
+        with _STARS_CACHE_LOCK:
+            cache = load_stars_cache()
+            cache[key] = {
+                "stars": stars,
+                "updated_ts": now_ts,
+                "updated_at": datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+            }
+            save_stars_cache(cache)
+    return stars
+
+
+def fetch_all_repositories_stars(force: bool = False):
+    """Pobiera w tle i aktualizuje gwiazdki dla wszystkich repozytoriów, unieważniając cache skilli przy zmianie."""
     repos = get_repositories()
-    cache = load_stars_cache()
+    with _STARS_CACHE_LOCK:
+        cache = load_stars_cache()
     now_ts = datetime.datetime.now().timestamp()
     updated = False
 
@@ -83,9 +122,9 @@ def fetch_all_repositories_stars():
             continue
         key = f"{owner}/{repo_name}".lower()
         cached = cache.get(key)
-        
-        # TTL 12 hours (43200s)
-        if cached and isinstance(cached, dict):
+
+        # TTL 12 hours (43200s) unless force=True
+        if not force and cached and isinstance(cached, dict):
             last_ts = cached.get("updated_ts", 0)
             if now_ts - last_ts < 43200 and cached.get("stars") is not None:
                 continue
@@ -100,7 +139,13 @@ def fetch_all_repositories_stars():
             updated = True
 
     if updated:
-        save_stars_cache(cache)
+        with _STARS_CACHE_LOCK:
+            save_stars_cache(cache)
+        try:
+            from backend.skills import invalidate_skills_cache
+            invalidate_skills_cache()
+        except Exception:
+            pass
 
 def is_git_available():
     try:
@@ -1043,7 +1088,12 @@ def add_repository(url: str, name: Optional[str] = None) -> str:
         
         write_initial_scan_status(repo_dest, "scanning")
         threading.Thread(target=run_snyk_scan, args=(repo_dest,), daemon=True).start()
-        
+
+        try:
+            refresh_repository_stars(url, force=True)
+        except Exception:
+            pass
+
         try:
             from backend.skills import rebuild_repo_index, invalidate_skills_cache
             rebuild_repo_index(repo_dest, name)
@@ -1165,6 +1215,12 @@ def update_repository(name):
             for k in keys_to_remove:
                 del cache[k]
             atomic_write_json(cache_path, cache)
+        except Exception:
+            pass
+
+    if repo_url:
+        try:
+            refresh_repository_stars(repo_url, force=True)
         except Exception:
             pass
 

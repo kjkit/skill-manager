@@ -68,6 +68,7 @@ const TRANSLATIONS = {
         "stats.skills_count": "Wyświetlono {count} z {total}",
 
         // Status Tabs
+        "status.label": "Status:",
         "status.all": "Wszystkie",
         "status.installed": "Zainstalowane",
         "status.in_project": "W projekcie",
@@ -376,6 +377,7 @@ const TRANSLATIONS = {
         "stats.skills_count": "Showing {count} of {total}",
 
         // Status Tabs
+        "status.label": "Status:",
         "status.all": "All",
         "status.installed": "Installed",
         "status.in_project": "In Project",
